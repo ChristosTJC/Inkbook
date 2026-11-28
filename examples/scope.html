@@ -1,0 +1,9 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>RC 低通 · 示波器仿真</title><style>
+*{box-sizing:border-box}body{margin:0;width:900px;background:#172c30;color:#d6e3dd;font:18px "Microsoft YaHei","Noto Sans CJK SC",sans-serif}header,footer{display:flex;align-items:center;justify-content:space-between;padding:10px 20px}h1{font-size:19px;margin:0;font-weight:500}header span,footer{font-size:15px}svg{display:block}footer div{display:flex;gap:24px}.in{color:#f4bf63}.out{color:#75dcca}</style></head><body><header><h1>一阶 RC 低通　/　示例波形</h1><span>正弦稳态 · 仿真</span></header><svg id="scope" width="900" height="218" viewBox="0 0 900 218" role="img" aria-label="同一电压刻度下的输入和衰减、滞后的输出"></svg><footer><div><span class="in">CH1 输入　2.00 Vpp</span><span class="out">CH2 输出　0.485 Vpp</span></div><span>f = 4 f<sub>c</sub>　 ·　0.5 V/div</span></footer><script>
+const ns='http://www.w3.org/2000/svg',root=document.getElementById('scope');
+function add(tag,attrs){const n=document.createElementNS(ns,tag);for(const k in attrs)n.setAttribute(k,attrs[k]);root.append(n);}
+for(let x=0;x<=900;x+=45)add('line',{x1:x,x2:x,y1:0,y2:218,stroke:x%90?'#294145':'#365354'});
+for(let y=1;y<=218;y+=27)add('line',{x1:0,x2:900,y1:y,y2:y,stroke:y===109?'#65817a':'#325153'});
+for(const [amp,phase,color] of [[1,0,'#f4bf63'],[1/Math.sqrt(17),-Math.atan(4),'#75dcca']]){
+ let d='';for(let x=0;x<=900;x++){const t=x/900*8*Math.PI;d+=(x?'L':'M')+x+' '+(109-54*amp*Math.sin(t+phase)).toFixed(2)+' ';}add('path',{d,fill:'none',stroke:color,'stroke-width':3});}
+</script></body></html>

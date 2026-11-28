@@ -1,0 +1,82 @@
+# 页间 Inkbook
+
+在原来的学习对话里说「把刚才我卡住的地方记一下」，Codex 就能查找已有笔记，把解释补到对应的公式、例题或图旁边。浏览器可以翻页、改原文、粘贴截图、画批注，并导出 PDF 或 PNG。正文、公式、原图和笔迹都保存在自己的电脑上。
+
+| 截止频率、容抗与波形 | 低通电路与实验记录 |
+| --- | --- |
+| <img src="examples/handwriting/RC-waveform.png" width="300" alt="手写笔记页，截止频率的页边箭头指向同页的波形"> | <img src="examples/handwriting/RC-circuit.png" width="300" alt="手写续页，带输入、输出、元件与参考地的电路图"> |
+
+[打开两页 RC 笔记](examples/handwriting/RC-handwritten.pdf) · [打开四篇课程笔记合订本](examples/handwriting/Study-notebook.pdf)
+
+## 开始使用
+
+需要 Python 3.10 或更新版本。把仓库克隆或解压到长期保留的位置，在包含 `notebook.py` 的目录运行。macOS 和 Linux 上可用 `python3`。
+
+~~~sh
+python -m pip install -r requirements.txt
+python -X utf8 notebook.py open
+~~~
+
+Windows 也可以双击 `Start.cmd`。默认阅读地址为 `http://127.0.0.1:8765/`。导出需要 Chromium，可使用已有的 Chrome、Edge 或 Chromium，也可以运行 `python -m playwright install chromium` 安装匹配的浏览器。导出时可用环境变量 `INKBOOK_BROWSER` 指定可执行文件。
+
+想从示例开始，可以在**空笔记目录**运行下面的命令，生成模拟电路和概率论共四篇可编辑笔记。已有笔记目录会保留。
+
+~~~sh
+python -X utf8 examples/demo.py notebooks
+~~~
+
+## 在其他项目里直接说「记一下」
+
+本机 Codex 的各项目可以共用一套笔记。在上述目录一次性运行：
+
+~~~sh
+python -X utf8 notebook.py connect
+~~~
+
+这条命令用当前 Python、项目入口和笔记目录的**绝对路径**注册名为 `inkbook` 的用户级 stdio MCP。它会寻找 PATH 上的 Codex，也支持在 VS Code 的 Codex 扩展中寻找命令。重开另一个项目的 Codex 对话，用 `/mcp` 查看，再说「列出我的学习笔记」。读到自己的课程后，可以直接说「这个公式只记适用条件」或「从这个公式画一支长箭头指向波形，标上‘看波形’」。笔记工具本身无需模型 API Key。
+
+项目移动后应更新注册路径。使用手工配置或无命令行的客户端时，`python -X utf8 notebook.py connect --show` 会输出本机的配置。也可把其中的 command 和 args 填入支持本地 stdio 的其他 MCP 客户端。普通网页聊天要具备访问本机工具的能力，才能连接这份笔记。[Codex 的 MCP 配置](https://developers.openai.com/codex/mcp/)
+
+在直接打开本仓库的 Codex 项目中，`AGENTS.md` 还提供命令行调用方式。有本地工具权限的 AI 可以用 `notebook.py call` 完成同样的记录。客户端限制本机端口时，写入回执会包含可离线打开的带锚点阅读快照。
+
+## 一次记录怎样落到原文
+
+1. 当前对话中的 AI 解析「这段」「第二种方法」及本次指定的范围，平常讨论期间不会写入。
+2. 工具从磁盘检索课程、章节、标题、别名与正文。AI 可提交近义说法，并阅读候选全文、符号约定和已经存在的配图。
+3. 优先服从点名的位置，在同一知识点的公式、例题或图旁补缺。只有课程或章节匹配时，在已有归属下创建小节。
+4. 块编号指定插入位置，版本检查保护并发编辑。AI 对照语义，工具再以稳定键、归一化正文和图片散列检查重复。回执给出具体位置和打开链接。
+
+## 手写、长箭头和原图批注
+
+- **字迹**可以在「手写字迹」与「工整楷体」间切换，按篇保存。手写模式使用 Long Cang，少量汉字有可复现的落笔倾角与基线变化。楷体使用霞鹜文楷。公式交给 KaTeX，保留分式、积分、上下标、根号与矩阵。
+- **长箭头**连接同篇笔记中两个实际内容块。点原文选起点，再点「长箭头」，选终点、左右页边及短标签。在公式块中优先贴近公式，在图片块中对齐图片。同页用连贯的弯箭头，跨页在两端写「至 P2」「自 P1」等本篇页码。点击标记可往返。插入新段、移动内容或切换字迹后重新计算箭头。纸面页码也保留在导出中。
+- **截图与画笔**支持 Ctrl+V 和选择本地图片。可调整宽度、对齐和前后位置，在原图上圈画或画箭头。批注使用原图归一化坐标，换纸、缩放或导出后仍与图对齐。
+- **手动写笔记**可在「新建笔记」粘贴 Markdown，双击内容或用「编辑原文」修改。数学可用 `$…$`、`$$…$$`、`\(…\)`、`\[…\]`。横线纸适合连续书写，方格纸适合推导和画图。
+
+## 导出与备份
+
+浏览器右上角可导出本篇 PDF、整本 PDF 或当前页 PNG。预览、PDF 和 PNG 使用相同的手写排版与页边箭头。命令行也支持导出：
+
+~~~sh
+python -X utf8 notebook.py call catalog
+python -X utf8 notebook.py export notebook.pdf
+python -X utf8 notebook.py export topic.pdf --note 笔记编号
+python -X utf8 notebook.py export page.png --note 笔记编号 --page 1
+~~~
+
+`notebooks/notes/*.json` 是可编辑源文件，含 Markdown、LaTeX、块编号、原图批注和页边引用。`notebooks/assets/` 保存原图和矢量图。备份时复制整个 `notebooks/`。日常笔记目录已加入 Git 忽略规则，仓库内的图片与 PDF 来自教学示例。自定义数据位置可用 `--vault` 或环境变量 `INKBOOK_VAULT`。`--vault`、`--port` 放在子命令前。注册 MCP 和启动网页时使用同一目录。
+
+## 复现验收
+
+~~~sh
+python -m unittest discover -s tests
+python -X utf8 tests/check_arrows.py
+python -X utf8 tests/check_pagination.py
+python -X utf8 examples/acceptance.py --vault replay-notes --out replay-output
+~~~
+
+用例覆盖干扰项高通、截止频率旁的局部补写、重复配图、独立 MCP 进程的二次检索、图片标注、跨学科归档与浏览器导出。长箭头用例在源段与目标之间插入长文，检查跨页后的两端页码和点击往返。波形示例为正弦稳态仿真，幅值比与相位来自一阶 RC 频率响应。
+
+## 与 Panache 的关系
+
+本项目参考了 Panache 的手写排版和本地 MCP 设计，直接复用其一阶 RC 的 Circuitikz 示例路径。Inkbook 独立实现了课程笔记库、候选检索、局部增补、去重、跨对话保存、图片批注与页边长箭头。仓库包含对应源码、AGPL-3.0 许可证以及字体和依赖的版权声明。[Panache](https://github.com/SXP-Simon/Panache) · [复用明细](THIRD_PARTY.md) · [项目许可证](LICENSE)

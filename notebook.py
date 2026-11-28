@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import sys
+import webbrowser
+from pathlib import Path
+from urllib.error import HTTPError
+
+from inkbook.api import dispatch
+from inkbook.store import Vault, atomic
+from inkbook.viewer import Server, ensure_viewer, with_viewer
+from inkbook.exporter import export_bytes
+
+
+def main():
+    p=argparse.ArgumentParser(description="页间 · AI 学习笔记本")
+    p.add_argument("--vault",help="笔记目录，默认使用项目下的 notebooks/")
+    p.add_argument("--port",type=int,default=int(os.getenv("INKBOOK_PORT","8765")))
+    commands=p.add_subparsers(dest="command",required=True)
+    for name,desc in (("serve","运行本地网页"),("open","启动并打开笔记本"),("mcp","启动本地 stdio MCP")):
+        commands.add_parser(name,help=desc)
+    connect=commands.add_parser("connect",help="为本机 Codex 的各个项目注册同一个学习笔记本")
+    connect.add_argument("--show",action="store_true",help="仅显示可粘贴的 Codex 用户配置")
+    call=commands.add_parser("call",help="通过 UTF-8 JSON 调用笔记工具")
+    call.add_argument("action",choices="catalog search read create insert edit arrange paper diagram image arrow".split())
+    call.add_argument("--file",type=Path,help="含参数的 UTF-8 JSON 文件，默认从标准输入读取")
+    call.add_argument("--json",dest="inline",help="直接给出 JSON 参数")
+    call.add_argument("--viewer",action="store_true",help="确保返回的预览入口已经启动")
+    export=commands.add_parser("export",help="导出整本或单篇 PDF、单页 PNG")
+    export.add_argument("output",type=Path)
+    export.add_argument("--note",help="笔记编号；缺省导出整本")
+    export.add_argument("--page",type=int,default=1)
+    a=p.parse_args()
+    v=Vault(a.vault,a.port)
+    if a.command=="connect":
+        from inkbook.connect import connect_codex
+        connect_codex(v,show=a.show)
+    elif a.command=="serve":
+        with Server(v) as server:
+            print(f"页间  http://127.0.0.1:{v.port}/",flush=True)
+            server.serve_forever()
+    elif a.command=="open":
+        url=ensure_viewer(v)+"/"
+        webbrowser.open(url)
+        print(url)
+    elif a.command=="mcp":
+        from inkbook.mcp_server import serve
+        serve(v)
+    elif a.command=="export":
+        fmt=a.output.suffix.lower().lstrip(".")
+        if fmt not in ("pdf","png"):
+            p.error("导出文件名须以 .pdf 或 .png 结尾")
+        atomic(a.output,export_bytes(v,dict(note_id=a.note,page=a.page,format=fmt)))
+        print(a.output.resolve())
+    else:
+        if a.file:
+            args=json.loads(a.file.read_text(encoding="utf-8-sig"))
+        elif a.inline:
+            args=json.loads(a.inline)
+        elif a.action=="catalog":
+            args={}
+        else:
+            args=json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
+        result=dispatch(v,a.action,args,local=True)
+        if a.viewer and isinstance(result, dict) and "url" in result:
+            result=with_viewer(v,result)
+        print(json.dumps(result,ensure_ascii=False,indent=2))
+
+
+if __name__=="__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    try:
+        main()
+    except HTTPError as error:
+        sys.exit(error.read().decode("utf-8",errors="replace"))
+    except (ValueError,OSError,KeyError,RuntimeError) as error:
+        sys.exit(str(error))
