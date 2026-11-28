@@ -20,6 +20,8 @@ def main():
     commands=p.add_subparsers(dest="command",required=True)
     for name,desc in (("serve","运行本地网页"),("open","启动并打开笔记本"),("mcp","启动本地 stdio MCP")):
         commands.add_parser(name,help=desc)
+    chat=commands.add_parser("chat",help="用自己的 DeepSeek API Key 开始学习对话")
+    chat.add_argument("--model",default=os.getenv("DEEPSEEK_MODEL") or "deepseek-flash",help="DeepSeek API 模型名")
     connect=commands.add_parser("connect",help="为本机 Codex 的各个项目注册同一个学习笔记本")
     connect.add_argument("--show",action="store_true",help="仅显示可粘贴的 Codex 用户配置")
     call=commands.add_parser("call",help="通过 UTF-8 JSON 调用笔记工具")
@@ -49,6 +51,9 @@ def main():
     elif a.command=="mcp":
         from inkbook.mcp_server import serve
         serve(v)
+    elif a.command=="chat":
+        from inkbook.deepseek import study_chat
+        study_chat(v,a.model)
     elif a.command=="export":
         fmt=a.output.suffix.lower().lstrip(".")
         if fmt not in ("pdf","png"):

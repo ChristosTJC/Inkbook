@@ -1,6 +1,6 @@
 # 页间 Inkbook
 
-一门大学课程，一本手写笔记。在原来的学习对话里说「把刚才我卡住的地方记一下」，Codex 会查找已有笔记，把解释补到对应的公式、例题或图旁边。浏览器可以按科翻页、改原文、粘贴截图、画批注，再把期末要复习的那门课导成 PDF。正文、公式、原图和笔迹都保存在自己的电脑上。
+一门大学课程，一本手写笔记。在学习对话里说「把刚才我卡住的地方记一下」，AI 会查找已有笔记，把解释补到对应的公式、例题或图旁边。可以直接用自己的 DeepSeek API Key，也可以接入 Codex 等支持本地 MCP 的客户端。浏览器可以按科翻页、改原文、粘贴截图、画批注，再把期末要复习的那门课导成 PDF。可编辑的笔记、原图和笔迹保存在自己的电脑上。
 
 | 截止频率、容抗与波形 | 低通电路与实验记录 |
 | --- | --- |
@@ -24,6 +24,22 @@ Windows 也可以双击 `Start.cmd`。默认阅读地址为 `http://127.0.0.1:87
 ~~~sh
 python -X utf8 examples/demo.py notebooks
 ~~~
+
+## 只有 DeepSeek API Key
+
+安装上面的 Python 依赖后，在项目目录打开终端运行下面的命令。按提示输入自己的 DeepSeek API Key，输入时隐藏。已经设置 `DEEPSEEK_API_KEY` 的用户可以直接开始。默认模型为 `deepseek-flash`，可用 `chat --model 模型名` 更换。
+
+~~~sh
+python -X utf8 notebook.py chat
+~~~
+
+1. 在这个终端对话里问「为什么一阶 RC 低通的输出取在电容两端时，高频会衰减？」。听懂后说「把刚才的原因记一下，顺手画个图」。DeepSeek 理解讨论内容，本地笔记工具查找落笔位置、画图并保存。终端会显示真实笔记位置和阅读链接。
+2. 要贴实验截图，输入 `/attach "图片的完整路径"`，接着说「把这张示波器截图贴到刚才的解释下面」。原图在本地导入，模型收到附件名和编号。这个入口可以贴原图，讲解图中细节时可补一句你看到的现象。
+3. 输入 `/new` 可以换一个学习对话，原有笔记仍可检索。`/quit` 退出。打开 `Start.cmd` 或运行 `python -X utf8 notebook.py open`，即可在书架上阅读、修改或导出。
+
+这条路径仅调用 DeepSeek 的对话 API。学习对话和工具检索到的笔记文字会发送给 DeepSeek，调用按其 API 账户计费。电路模板、带角弧的几何示意图、曲线和积分域都可以用静态 SVG 在本地绘制，字体和 PDF 也在本地渲染。可另选笔记目录，例如在 Windows 运行 `python -X utf8 notebook.py --vault "E:\GPT\学习笔记" chat`，打开书架时使用同一目录。[DeepSeek 官方 API](https://api-docs.deepseek.com/) · [工具调用说明](https://api-docs.deepseek.com/guides/tool_calls/)
+
+如果已经在支持本地 MCP 的客户端里使用 DeepSeek，可以继续在那个客户端学习。在其 MCP 设置中添加 stdio 服务，命令使用本机 Python，参数依次填写 `-X`、`utf8`、`notebook.py 的绝对路径`、`mcp`。API Key 填在那个客户端的 DeepSeek 模型设置里。
 
 ## 按科目用一学期
 
@@ -86,6 +102,8 @@ python -X utf8 tests/check_bookshelf.py
 python -X utf8 tests/check_subject_pdf.py
 python -X utf8 examples/acceptance.py --vault replay-notes --out replay-output
 ~~~
+
+`tests/test_deepseek.py` 以模拟的 API 回包驱动真实终端入口和笔记工具，验证查找低通、插入电路图、近义重记及换对话贴原图。在线模型对一句话的实际理解，可用自己的 Key 在 `notebook.py chat` 中重试同一组问题。
 
 检查 PDF 书签和页面文字的测试还需要 `python -m pip install pymupdf`。用例覆盖不同大学课程里同名知识点的归档和移动、手机阅读和课程导出，也覆盖高通干扰项、截止频率旁的局部补写、重复配图、独立 MCP 进程的二次检索和图上批注。长箭头用例在源段与目标之间插入长文，检查跨页后的两端页码和点击往返。波形示例为正弦稳态仿真，幅值比与相位来自一阶 RC 频率响应。[大学生使用场景测试记录](docs/student-testing.md)
 

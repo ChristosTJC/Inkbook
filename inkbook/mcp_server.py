@@ -18,7 +18,7 @@ class NewBlock(BaseModel):
     align: Literal["left","center","right"] | None = None
 
 
-def serve(v: Vault):
+def notebook_tools(v: Vault, *, image_importer=None):
     from .viewer import with_viewer
     app=StdioTools((
         "正常学习时只讨论。收到「记一下」等明确指令，结合当前对话解析指代和范围。"
@@ -30,7 +30,7 @@ def serve(v: Vault):
         "仅信息不足且会写成两种不同内容时简短追问。重复的记录沿用现有 key。"
         "只插入缺少的条件、推导、疑问或图，保留用户原话与手动批注。使用 insert_blocks 的 after 指向已读块。"
         "如果只有章节匹配，create_note 在原课程和章节下建新小节。显式要求画图时生成带标签的 SVG 或使用电路模板；"
-        "几何角度、积分域、电路连接值得主动配图。用 import_image 导入当前客户端交付的真实附件。"
+        "几何角度、积分域、电路连接值得主动配图。用当前客户端的图片导入工具接收用户交付的真实附件。"
         "需要索引、段落补充或从公式指向图时，读取两个块的 ID 后用 link_blocks 画页边长箭头。"
         "成功后报告路径、新内容和工具返回的可点击 url。"))
     def finish(result):
@@ -87,8 +87,12 @@ def serve(v: Vault):
     def draw_diagram(svg:str|None=None,template:Literal["rc-lowpass"]|None=None)->dict:
         """Save an original vector diagram with a viewBox, labels and geometry, or use the labeled RC low-pass template. Insert the returned asset as an image block."""
         return dispatch(v,"diagram",{"svg":svg,"template":template})
-    @app.register
     def import_image(path:str|None=None,base64_data:str|None=None)->dict:
         """Store the original accessible local PNG, JPEG, WebP, GIF or static SVG, or explicit base64 attachment bytes. Insert returned asset near the explanation."""
         return dispatch(v,"image",{"path":path,"base64_data":base64_data},local=True)
-    app.run()
+    app.register(image_importer or import_image)
+    return app
+
+
+def serve(v: Vault):
+    notebook_tools(v).run()
