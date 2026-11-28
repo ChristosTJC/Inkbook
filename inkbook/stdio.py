@@ -35,7 +35,13 @@ class StdioTools:
             raise ValueError("Unknown tool")
         tool = self.tools[name]
         try:
-            args = tool.fn_metadata.arg_model.model_validate(params.get("arguments", {})).model_dump_one_level()
+            given = params.get("arguments", {})
+            if not isinstance(given,dict):
+                raise ValueError("工具参数应为对象")
+            unknown = set(given) - set(tool.parameters.get("properties", {}))
+            if unknown:
+                raise ValueError("不支持的参数：" + "、".join(sorted(unknown)))
+            args = tool.fn_metadata.arg_model.model_validate(given).model_dump_one_level()
             result = tool.fn(**args)
         except (ValueError, TypeError, OSError, KeyError, RuntimeError) as exc:
             return {"isError":True,"content":[{"type":"text","text":str(exc)}]}

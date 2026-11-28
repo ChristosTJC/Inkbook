@@ -7,11 +7,12 @@ import os
 import re
 import tempfile
 import time
-import unicodedata
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from xml.etree import ElementTree as ET
+
+from .subjects import build_shelf, canonical, course_labels, mentioned_books, notebook_id, resolve_book, unique_labels
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSET = re.compile(r"[0-9a-f]{64}\.(?:png|jpg|webp|svg|gif)")
@@ -35,10 +36,6 @@ def require(condition, message):
 def string(value, name, limit=100000):
     require(isinstance(value, str) and 0 < len(value.strip()) <= limit, f"请检查{name}（最多 {limit} 字符）")
     return value
-
-
-def canonical(text):
-    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
 def atomic(path, data):
@@ -171,6 +168,7 @@ class Vault:
         self.root = Path(path or os.environ.get("INKBOOK_VAULT") or ROOT / "notebooks").resolve()
         self.notes = self.root / "notes"
         self.assets = self.root / "assets"
+        self.shelf_file = self.root / "subjects.json"
         self.port = int(port)
 
     def path(self, note_id):
@@ -179,6 +177,56 @@ class Vault:
 
     def all(self):
         return [json.loads(p.read_bytes()) for p in sorted(self.notes.glob("*.json"))]
+
+    def _shelf_records(self):
+        try:
+            return json.loads(self.shelf_file.read_bytes())["notebooks"]
+        except FileNotFoundError:
+            return []
+
+    def notebooks(self):
+        books = build_shelf(self._shelf_records(), self.all(), self.port)
+        return sorted(books.values(), key=lambda b: canonical(b["course"]))
+
+    def notebook(self, ref):
+        books = build_shelf(self._shelf_records(), self.all(), self.port)
+        return resolve_book(ref, books, course_labels(books))
+
+    def create_notebook(self, course, aliases=None):
+        course = string(course, "课程名", 180).strip()
+        aliases = [] if aliases is None else aliases
+        require(isinstance(aliases, list) and len(aliases) <= 100, "请提供至多 100 个课程简称")
+        aliases = unique_labels(string(a, "课程简称", 180).strip() for a in aliases)
+        with write_lock(self.root):
+            records = self._shelf_records()
+            notes = self.all()
+            books = build_shelf(records, notes, self.port)
+            labels = course_labels(books)
+            book = resolve_book(course, books, labels, required=False)
+            status = "already_exists" if book else "created"
+            name = book["course"] if book else course
+            book_id = notebook_id(name)
+            record = next((r for r in records if notebook_id(r["course"]) == book_id), None)
+            saved = record.get("aliases", []) if record else []
+            additions = []
+            for alias in aliases:
+                key = canonical(alias)
+                claimed = labels.get(key, set())
+                if key in books:
+                    claimed = claimed | {key}
+                require(not (claimed - {book_id}), f"简称「{alias}」已指向其他课程，请选择其他简称")
+                if key != canonical(name):
+                    additions.append(alias)
+            merged = unique_labels([*saved, *additions])
+            if record is None or merged != saved:
+                if record is None:
+                    records.append({"course": name, "aliases": merged})
+                else:
+                    record["aliases"] = merged
+                data = {"format": 1, "notebooks": records}
+                atomic(self.shelf_file, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode())
+            book = build_shelf(records, notes, self.port)[book_id]
+            return {**book, "status": status}
 
     def read(self, note_id):
         path = self.path(note_id)
@@ -193,23 +241,41 @@ class Vault:
         return f"http://127.0.0.1:{self.port}/?note={n['id']}" + ("#"+block if block else "")
 
     def info(self, n):
-        return {k:n[k] for k in ("id", "course", "chapter", "title", "paper", "updated")}
+        return {**{k:n[k] for k in ("id", "course", "chapter", "title", "paper", "updated")},
+                "notebook_id":notebook_id(n["course"])}
 
-    def catalog(self):
-        return [self.info(n) for n in sorted(self.all(), key=lambda x:(x["course"], x["chapter"], x["title"]))]
+    def catalog(self, notebook=None):
+        notes = self.all()
+        if notebook is not None:
+            books = build_shelf(self._shelf_records(), notes, self.port)
+            selected = resolve_book(notebook, books, course_labels(books))
+            notes = [n for n in notes if notebook_id(n["course"]) == selected["id"]]
+        return [self.info(n) for n in sorted(notes, key=lambda x:(x["course"], x["chapter"], x["title"]))]
 
     def context(self, note_id):
         n = self.read(note_id)
+        book_id = notebook_id(n["course"])
         convention = []
+        sources = []
         for other in self.all():
-            if other["course"] == n["course"]:
-                for line in other.get("conventions", []):
-                    if line not in convention:
-                        convention.append(line)
+            current = other["id"] == note_id
+            if current:
+                other = n
+            lines = other.get("conventions", [])
+            if not lines or notebook_id(other["course"]) != book_id:
+                continue
+            for line in lines:
+                if line not in convention:
+                    convention.append(line)
+            sources.append({"note_id": other["id"], "chapter": other["chapter"],
+                            "title": other["title"], "url": self.link(other),
+                            "is_current": current, "conventions": lines})
+        sources.sort(key=lambda source: (not source["is_current"], source["chapter"], source["title"], source["note_id"]))
         return {"arrows":[], "handwriting":"handwritten", **n,
-                "course_conventions":convention, "url":self.link(n)}
+                "notebook_id":book_id, "course_conventions":convention,
+                "course_convention_sources": sources, "url":self.link(n)}
 
-    def search(self, query, related=None, limit=8):
+    def search(self, query, related=None, limit=8, notebook=None):
         phrases = [string(query,"搜索内容",2000)] + list(related or [])
         require(len(phrases) <= 13 and all(isinstance(p,str) and len(p)<=2000 for p in phrases), "相关检索词无效")
         words = set.union(*(terms(p) for p in phrases))
@@ -220,10 +286,18 @@ class Vault:
             exact = any(canonical(p) in canonical(s) for p in phrases if p.strip())
             return 3.0*shared/(1+math.sqrt(len(t))) + 6*len(ideas & concepts(s)) + 5*exact
         found = []
-        for n in self.all():
+        notes = self.all()
+        books = build_shelf(self._shelf_records(), notes, self.port)
+        labels = course_labels(books)
+        scope = {resolve_book(notebook, books, labels)["id"]} if notebook is not None else mentioned_books(query, labels)
+        for n in notes:
+            book_id = notebook_id(n["course"])
+            if scope is not None and book_id not in scope:
+                continue
             ranks = sorted(((score(excerpt(b)),b) for b in n["blocks"]),key=lambda item:-item[0])
             hit = ranks[0][0] if ranks else 0
-            total = 2.8*score(n["title"]) + 1.7*score(" ".join(n.get("aliases",[]))) + score(n["course"]+" "+n["chapter"]) + 1.2*hit
+            course_terms = " ".join([n["course"], n["chapter"], *books[book_id]["aliases"]])
+            total = 2.8*score(n["title"]) + 1.7*score(" ".join(n.get("aliases",[]))) + score(course_terms) + 1.2*hit
             if total:
                 found.append({**self.info(n), "score":round(total,2), "matches":[{"block":b["id"],"excerpt":excerpt(b)[:210]} for s,b in ranks[:3] if s>0], "url":self.link(n)})
         return sorted(found, key=lambda x:(-x["score"],x["title"]))[:max(1,min(int(limit),50))]
@@ -259,28 +333,70 @@ class Vault:
             b["text"] = string(data.get("text"),"正文")
         return b
 
-    def commit(self, n):
+    def commit(self, n, *, previous_course=None):
+        path = self.path(n["id"])
+        new_note = not path.exists()
         n.pop("version",None)
         n["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())
-        atomic(self.path(n["id"]), (json.dumps(n,ensure_ascii=False,indent=2)+"\n").encode())
+        atomic(path, (json.dumps(n,ensure_ascii=False,indent=2)+"\n").encode())
+        if (self.root / "previews").is_dir():
+            from .preview import refresh_cached_previews
+            courses = [n["course"]] if new_note else []
+            if previous_course is not None:
+                courses = [previous_course, n["course"]]
+            refresh_cached_previews(self, n["id"], courses)
 
     def receipt(self, n, created=(), existing=(), focus=None, status="saved"):
         anchor = focus or next(iter(created),None) or next(iter(existing),None)
-        return {"status":status,"path":" → ".join(n[k] for k in ("course","chapter","title")), "note_id":n["id"], "version":self.read(n["id"])["version"],"added":list(created),"existing":list(existing),"url":self.link(n,anchor)}
+        return {"status":status,"path":" → ".join(n[k] for k in ("course","chapter","title")), "note_id":n["id"], "notebook_id":notebook_id(n["course"]), "version":self.read(n["id"])["version"],"added":list(created),"existing":list(existing),"url":self.link(n,anchor)}
 
-    def create(self, course, chapter, title, blocks=None, aliases=None, conventions=None, paper="ruled"):
+    def create(self, course, chapter, title, blocks=None, aliases=None, conventions=None, paper="ruled", notebook=None):
         fields = {k:string(v,k,180).strip() for k,v in dict(course=course,chapter=chapter,title=title).items()}
         require(paper in ("ruled","grid"),"纸型无效")
         for group in (aliases or [], conventions or []):
             require(isinstance(group,list) and len(group)<=100 and all(isinstance(v,str) and 0<len(v)<=1000 for v in group),"别名或符号约定格式无效")
         with write_lock(self.root):
-            for n in self.all():
+            notes = self.all()
+            books = build_shelf(self._shelf_records(), notes, self.port)
+            labels = course_labels(books)
+            if notebook is not None:
+                target = resolve_book(notebook, books, labels)
+                course_key = canonical(fields["course"])
+                require(target["id"] in labels.get(course_key, set()) or course_key == target["id"],
+                        f"课程「{fields['course']}」与选定的课程本「{target['course']}」不一致")
+            else:
+                target = resolve_book(fields["course"], books, labels, required=False)
+            if target:
+                fields["course"] = target["course"]
+            for n in notes:
                 if all(canonical(n[k]) == canonical(v) for k,v in fields.items()):
                     return self.receipt(n,status="already_exists")
             built = [self.block(b) for b in (blocks or [])]
             n = {"format":1,"id":uid("n"),**fields,"aliases":aliases or [],"conventions":conventions or [],"paper":paper,"blocks":built}
             self.commit(n)
             return self.receipt(n,[b["id"] for b in built],status="created")
+
+    def move_note(self, note_id, version, notebook, chapter=None):
+        if chapter is not None:
+            chapter = string(chapter, "章节", 180).strip()
+        with write_lock(self.root):
+            n = self.read(note_id)
+            self.check(n, version)
+            notes = self.all()
+            books = build_shelf(self._shelf_records(), notes, self.port)
+            target = resolve_book(notebook, books, course_labels(books))
+            chapter = n["chapter"] if chapter is None else chapter
+            if n["course"] == target["course"] and n["chapter"] == chapter:
+                return self.receipt(n, status="already_present")
+            for other in notes:
+                collision = (other["id"] != note_id and notebook_id(other["course"]) == target["id"]
+                             and canonical(other["chapter"]) == canonical(chapter)
+                             and canonical(other["title"]) == canonical(n["title"]))
+                require(not collision, "目标章节已有同名笔记，请先核对或选择其他章节")
+            previous_course = n["course"]
+            n.update(course=target["course"], chapter=chapter)
+            self.commit(n, previous_course=previous_course)
+            return self.receipt(n, status="moved")
 
     @staticmethod
     def check(n, expected):

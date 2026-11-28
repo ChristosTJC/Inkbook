@@ -8,16 +8,18 @@ async function render() {
   const browser = await chromium.launch({executablePath:cfg.browser || undefined, headless:true});
   try {
     const page = await browser.newPage({viewport:{width:1100,height:1300},deviceScaleFactor:2});
-    await page.addInitScript(({docs, assets})=>{
+    await page.addInitScript(({docs, assets, title, scope, format})=>{
       window.inkSnapshot = docs;
       window.inkAssetBase = assets;
-    }, {docs:cfg.docs,assets:cfg.assets});
+      window.inkPrint = {title, scope, format};
+    }, {docs:cfg.docs,assets:cfg.assets,title:cfg.title,scope:cfg.scope,format:cfg.format});
     await page.goto(pathToFileURL(path.resolve(__dirname, '../web/print.html')).href);
     await page.waitForFunction(()=>window.inkReady || window.inkError, null, {timeout:90000});
     const error = await page.evaluate(()=>window.inkError);
     if (error) throw new Error(error);
     if (cfg.format === 'pdf') {
-      return await page.pdf({printBackground:true,preferCSSPageSize:true,displayHeaderFooter:false});
+      return await page.pdf({printBackground:true,preferCSSPageSize:true,displayHeaderFooter:false,
+                             tagged:true,outline:true});
     }
     const sheets = page.locator('.sheet');
     if (!Number.isInteger(cfg.page) || cfg.page < 1 || cfg.page > await sheets.count()) {

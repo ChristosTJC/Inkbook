@@ -23,13 +23,15 @@ def main():
     connect=commands.add_parser("connect",help="为本机 Codex 的各个项目注册同一个学习笔记本")
     connect.add_argument("--show",action="store_true",help="仅显示可粘贴的 Codex 用户配置")
     call=commands.add_parser("call",help="通过 UTF-8 JSON 调用笔记工具")
-    call.add_argument("action",choices="catalog search read create insert edit arrange paper diagram image arrow".split())
+    call.add_argument("action",choices="notebooks new_notebook notebook move_note catalog search read create insert edit arrange paper diagram image arrow".split())
     call.add_argument("--file",type=Path,help="含参数的 UTF-8 JSON 文件，默认从标准输入读取")
     call.add_argument("--json",dest="inline",help="直接给出 JSON 参数")
     call.add_argument("--viewer",action="store_true",help="确保返回的预览入口已经启动")
-    export=commands.add_parser("export",help="导出整本或单篇 PDF、单页 PNG")
+    export=commands.add_parser("export",help="导出单科、单篇或全部课程 PDF，或导出单页 PNG")
     export.add_argument("output",type=Path)
-    export.add_argument("--note",help="笔记编号；缺省导出整本")
+    export.add_argument("--note",help="单篇笔记编号")
+    export.add_argument("--notebook",help="课程笔记本编号或科目名")
+    export.add_argument("--course",help="本科名称或简称，例如 大学物理 或 大物")
     export.add_argument("--page",type=int,default=1)
     a=p.parse_args()
     v=Vault(a.vault,a.port)
@@ -51,17 +53,20 @@ def main():
         fmt=a.output.suffix.lower().lstrip(".")
         if fmt not in ("pdf","png"):
             p.error("导出文件名须以 .pdf 或 .png 结尾")
-        atomic(a.output,export_bytes(v,dict(note_id=a.note,page=a.page,format=fmt)))
+        scope={k:value for k,value in (("notebook",a.notebook),("course",a.course)) if value is not None}
+        atomic(a.output,export_bytes(v,dict(note_id=a.note,page=a.page,format=fmt,**scope)))
         print(a.output.resolve())
     else:
         if a.file:
             args=json.loads(a.file.read_text(encoding="utf-8-sig"))
         elif a.inline:
             args=json.loads(a.inline)
-        elif a.action=="catalog":
-            args={}
         else:
-            args=json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
+            accepts_empty = a.action in ("catalog", "notebooks")
+            raw = b"" if accepts_empty and sys.stdin.isatty() else sys.stdin.buffer.read()
+            args = {} if accepts_empty and not raw.strip() else json.loads(raw.decode("utf-8-sig"))
+        if not isinstance(args, dict):
+            p.error("调用参数必须是 JSON 对象")
         result=dispatch(v,a.action,args,local=True)
         if a.viewer and isinstance(result, dict) and "url" in result:
             result=with_viewer(v,result)
@@ -75,5 +80,5 @@ if __name__=="__main__":
         main()
     except HTTPError as error:
         sys.exit(error.read().decode("utf-8",errors="replace"))
-    except (ValueError,OSError,KeyError,RuntimeError) as error:
+    except (ValueError,OSError,KeyError,TypeError,RuntimeError) as error:
         sys.exit(str(error))

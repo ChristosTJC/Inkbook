@@ -172,17 +172,17 @@ async function previewTest(page) {
 }
 async function main() {
   const browser=await chromium.launch({executablePath:spec.browser||undefined,headless:true});
-  const context=await browser.newContext({viewport:{width:1210,height:920},acceptDownloads:true});
+  const context=await browser.newContext({viewport:spec.viewport || {width:1210,height:920},acceptDownloads:true});
   const closeBridge=await connect(context);
   try {
     const page=await context.newPage(), errors=[];
     page.on('pageerror',err=>{errors.push(String(err));console.error(err.message);});
     page.on('console',msg=>{if(msg.type()==='error') console.error(msg.text());});
     page.on('response',res=>{if(res.status()>=400) console.error(res.status(),new URL(res.url()).pathname);});
-    await page.goto(origin+'/?note='+spec.note+'#'+spec.block);
+    await page.goto(spec.mode==='bookshelf' ? origin+'/' : origin+'/?note='+spec.note+'#'+spec.block);
     await ready(page);
-    const tests={pagination,arrows:arrowTest,visual:previewTest};
-    const results=await tests[spec.mode](page);
+    const tests={pagination,arrows:arrowTest,visual:previewTest,bookshelf:require('./check_bookshelf.cjs')};
+    const results=await tests[spec.mode](page,spec);
     assert.deepEqual(errors,[]);
     return {...results,browser_errors:errors};
   } finally {

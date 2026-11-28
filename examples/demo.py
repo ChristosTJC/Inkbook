@@ -21,6 +21,8 @@ def add_example_arrows(v,note_id):
 
 def build(v):
     seed(v)
+    for course in ("大学物理", "复变函数"):
+        v.create_notebook(course)
     low=v.read(v.search("一阶 RC 低通")[0]["id"])
     cutoff=next(b for b in low["blocks"] if b.get("key")=="rc-lp-cutoff")
     circuit=dispatch(v,"diagram",{"template":"rc-lowpass"})["asset"]
@@ -43,4 +45,4 @@ if __name__=="__main__":
     cli.add_argument("directory",nargs="?",type=Path,default=ROOT/"notebooks")
     v=Vault(cli.parse_args().directory)
     nid=build(v)
-    print("已生成四篇笔记。低通示例编号为 "+nid+"，位置在 "+str(v.root))
+    print("已生成四本课程笔记本，其中模拟电路和概率论各有两篇笔记。低通示例编号为 "+nid+"，位置在 "+str(v.root))

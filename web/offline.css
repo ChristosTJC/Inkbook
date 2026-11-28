@@ -1,4 +1,6 @@
 body{margin:0;background:#e7e8df;color:#30483d;font:13px var(--ui)}
+.course-snapshot{max-width:660px;margin:28px auto;padding:26px 32px;background:var(--paper);box-sizing:border-box}
+.course-snapshot h1,.course-snapshot h2{font-family:var(--hand)}.course-snapshot a{color:#305b4a;line-height:2}
 #reader-bar{display:flex;gap:22px;align-items:center;justify-content:center;margin:14px auto;color:#51644f}
 #reader-bar strong{font:600 22px var(--hand)}#reader-bar span{font-size:12px}.sheet{margin:0 auto 18px;box-shadow:0 3px 13px #3a443523}
 .located{outline:1px dashed #b69b74;outline-offset:2px}

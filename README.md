@@ -1,12 +1,12 @@
 # 页间 Inkbook
 
-在原来的学习对话里说「把刚才我卡住的地方记一下」，Codex 就能查找已有笔记，把解释补到对应的公式、例题或图旁边。浏览器可以翻页、改原文、粘贴截图、画批注，并导出 PDF 或 PNG。正文、公式、原图和笔迹都保存在自己的电脑上。
+一门大学课程，一本手写笔记。在原来的学习对话里说「把刚才我卡住的地方记一下」，Codex 会查找已有笔记，把解释补到对应的公式、例题或图旁边。浏览器可以按科翻页、改原文、粘贴截图、画批注，再把期末要复习的那门课导成 PDF。正文、公式、原图和笔迹都保存在自己的电脑上。
 
 | 截止频率、容抗与波形 | 低通电路与实验记录 |
 | --- | --- |
 | <img src="examples/handwriting/RC-waveform.png" width="300" alt="手写笔记页，截止频率的页边箭头指向同页的波形"> | <img src="examples/handwriting/RC-circuit.png" width="300" alt="手写续页，带输入、输出、元件与参考地的电路图"> |
 
-[打开两页 RC 笔记](examples/handwriting/RC-handwritten.pdf) · [打开四篇课程笔记合订本](examples/handwriting/Study-notebook.pdf)
+[打开两页 RC 笔记](examples/handwriting/RC-handwritten.pdf) · [打开模拟电路课程本 PDF](examples/handwriting/Analog-circuits.pdf) · [打开四篇笔记跨科合订本](examples/handwriting/Study-notebook.pdf)
 
 ## 开始使用
 
@@ -19,11 +19,20 @@ python -X utf8 notebook.py open
 
 Windows 也可以双击 `Start.cmd`。默认阅读地址为 `http://127.0.0.1:8765/`。导出需要 Chromium，可使用已有的 Chrome、Edge 或 Chromium，也可以运行 `python -m playwright install chromium` 安装匹配的浏览器。导出时可用环境变量 `INKBOOK_BROWSER` 指定可执行文件。
 
-想从示例开始，可以在**空笔记目录**运行下面的命令，生成模拟电路和概率论共四篇可编辑笔记。已有笔记目录会保留。
+想从示例开始，可以在**空笔记目录**运行下面的命令。书架会出现四本，模拟电路、概率论各有两篇可编辑笔记，大学物理、复变函数留给你写第一篇。已有笔记可直接在新版打开，旧文件按原有课程自动出现在书架上。
 
 ~~~sh
 python -X utf8 examples/demo.py notebooks
 ~~~
+
+## 按科目用一学期
+
+![桌面版按科书架](examples/handwriting/Course-shelf.png)
+
+- **开学建本。** 在「我的书架」点「新建笔记本」，只填科目名就能先建空本。课程名称由你输入，大学英语、艺术史或专业课都可以，课程别名可选。
+- **上课补记。** 在模电对话里说「把刚才高频衰减的原因记在截止频率下面，配个图」。当前 AI 先在《模拟电路》里核对原文，再补解释和接线图。若两学期都有大物，说「大物下册」可以指到对应的一本。
+- **课后回看。** 打开封面即可看本科章节、检索标题和正文。每本单独记住阅读位置。同科临时翻阅另一篇，再按「后退」会回到原页。从对话点进指定段落时，优先跳到那个段落。
+- **归错科目。** 在章节目录下选「移动当前笔记」，选择目标课程与章节。原段落链接、图片、手绘和页边箭头会随原稿一起移动。
 
 ## 在其他项目里直接说「记一下」
 
@@ -37,12 +46,12 @@ python -X utf8 notebook.py connect
 
 项目移动后应更新注册路径。使用手工配置或无命令行的客户端时，`python -X utf8 notebook.py connect --show` 会输出本机的配置。也可把其中的 command 和 args 填入支持本地 stdio 的其他 MCP 客户端。普通网页聊天要具备访问本机工具的能力，才能连接这份笔记。[Codex 的 MCP 配置](https://developers.openai.com/codex/mcp/)
 
-在直接打开本仓库的 Codex 项目中，`AGENTS.md` 还提供命令行调用方式。有本地工具权限的 AI 可以用 `notebook.py call` 完成同样的记录。客户端限制本机端口时，写入回执会包含可离线打开的带锚点阅读快照。
+在直接打开本仓库的 Codex 项目中，`AGENTS.md` 还提供命令行调用方式。有本地工具权限的 AI 可以用 `notebook.py call` 完成同样的记录。客户端限制本机端口时，可以从对话打开课程目录或带锚点的阅读快照。今后增补或移动笔记，原文件链接仍可使用。
 
 ## 一次记录怎样落到原文
 
 1. 当前对话中的 AI 解析「这段」「第二种方法」及本次指定的范围，平常讨论期间不会写入。
-2. 工具从磁盘检索课程、章节、标题、别名与正文。AI 可提交近义说法，并阅读候选全文、符号约定和已经存在的配图。
+2. 工具从磁盘检索课程、章节、标题、别名与正文。点名某门课时可限定书本，跨科讨论则保留各科相关候选。比如「粒子位置的概率密度」也能找到物理课的波函数。AI 可以补充近义词，再阅读候选原文和配图。
 3. 优先服从点名的位置，在同一知识点的公式、例题或图旁补缺。只有课程或章节匹配时，在已有归属下创建小节。
 4. 块编号指定插入位置，版本检查保护并发编辑。AI 对照语义，工具再以稳定键、归一化正文和图片散列检查重复。回执给出具体位置和打开链接。
 
@@ -55,16 +64,17 @@ python -X utf8 notebook.py connect
 
 ## 导出与备份
 
-浏览器右上角可导出本篇 PDF、整本 PDF 或当前页 PNG。预览、PDF 和 PNG 使用相同的手写排版与页边箭头。命令行也支持导出：
+浏览器右上角可以选本篇 PDF、当前科目 PDF、全部科目 PDF 或当前页 PNG。菜单显示课程名和篇数。在导出的课程 PDF 中，打开阅读器的「书签」或「大纲」即可跳到某一章或某一篇。预览与导出使用同一套手写排版。
 
 ~~~sh
-python -X utf8 notebook.py call catalog
-python -X utf8 notebook.py export notebook.pdf
+python -X utf8 notebook.py call notebooks
+python -X utf8 notebook.py export 模拟电路.pdf --course 模电
+python -X utf8 notebook.py export 全部课程.pdf
 python -X utf8 notebook.py export topic.pdf --note 笔记编号
 python -X utf8 notebook.py export page.png --note 笔记编号 --page 1
 ~~~
 
-`notebooks/notes/*.json` 是可编辑源文件，含 Markdown、LaTeX、块编号、原图批注和页边引用。`notebooks/assets/` 保存原图和矢量图。备份时复制整个 `notebooks/`。日常笔记目录已加入 Git 忽略规则，仓库内的图片与 PDF 来自教学示例。自定义数据位置可用 `--vault` 或环境变量 `INKBOOK_VAULT`。`--vault`、`--port` 放在子命令前。注册 MCP 和启动网页时使用同一目录。
+`notebooks/subjects.json` 保存已登记的课程本和别名。`notebooks/notes/*.json` 是可编辑源文件，含 Markdown、LaTeX、块编号、原图批注和页边引用。`notebooks/assets/` 保存原图和矢量图。备份时复制整个 `notebooks/`。日常笔记目录已加入 Git 忽略规则，仓库内的图片与 PDF 来自教学示例。自定义数据位置可用 `--vault` 或环境变量 `INKBOOK_VAULT`。`--vault`、`--port` 放在子命令前。注册 MCP 和启动网页时使用同一目录。
 
 ## 复现验收
 
@@ -72,10 +82,12 @@ python -X utf8 notebook.py export page.png --note 笔记编号 --page 1
 python -m unittest discover -s tests
 python -X utf8 tests/check_arrows.py
 python -X utf8 tests/check_pagination.py
+python -X utf8 tests/check_bookshelf.py
+python -X utf8 tests/check_subject_pdf.py
 python -X utf8 examples/acceptance.py --vault replay-notes --out replay-output
 ~~~
 
-用例覆盖干扰项高通、截止频率旁的局部补写、重复配图、独立 MCP 进程的二次检索、图片标注、跨学科归档与浏览器导出。长箭头用例在源段与目标之间插入长文，检查跨页后的两端页码和点击往返。波形示例为正弦稳态仿真，幅值比与相位来自一阶 RC 频率响应。
+检查 PDF 书签和页面文字的测试还需要 `python -m pip install pymupdf`。用例覆盖不同大学课程里同名知识点的归档和移动、手机阅读和课程导出，也覆盖高通干扰项、截止频率旁的局部补写、重复配图、独立 MCP 进程的二次检索和图上批注。长箭头用例在源段与目标之间插入长文，检查跨页后的两端页码和点击往返。波形示例为正弦稳态仿真，幅值比与相位来自一阶 RC 频率响应。[大学生使用场景测试记录](docs/student-testing.md)
 
 ## 与 Panache 的关系
 

@@ -138,9 +138,11 @@ def ensure_viewer(v):
 
 
 def with_viewer(v, result):
+    from .preview import save_preview
+    if os.environ.get("INKBOOK_PREVIEW") == "file":
+        return save_preview(v, result)
     try:
         ensure_viewer(v)
         return result
     except (RuntimeError, OSError) as exc:
-        from .preview import save_preview
         return {**save_preview(v, result), "viewer_message":str(exc)}

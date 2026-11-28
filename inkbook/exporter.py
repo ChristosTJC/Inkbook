@@ -54,16 +54,36 @@ def browser_path():
 def export_bytes(vault, args):
     fmt = args.get("format", "pdf")
     require(fmt in ("pdf", "png"), "请选择 PDF 或 PNG")
-    if note := args.get("note_id"):
-        docs = [vault.read(note)]
+    book = None
+    for key in ("notebook", "course"):
+        if key in args:
+            selected = vault.notebook(args[key])
+            require(book is None or book["id"] == selected["id"], "指定的两项课程范围不一致，请选择同一个课程本")
+            book = selected
+
+    if args.get("note_id") is not None:
+        note = vault.read(args["note_id"])
+        require(book is None or vault.info(note)["notebook_id"] == book["id"], "所选笔记不在指定的课程本中")
         if args.get("version"):
-            vault.check(docs[0], args["version"])
+            vault.check(note, args["version"])
+        docs = [note]
+        scope, title = "note", f"{note['title']} · {note['course']}"
     else:
-        docs = [vault.read(item["id"]) for item in vault.catalog()]
-    require(docs, "请先新建一篇笔记")
+        items = vault.catalog(notebook=book["id"]) if book else vault.catalog()
+        if book:
+            require(items, f"《{book['course']}》还是空本，请先添加一篇笔记")
+        else:
+            require(items, "请先新建一篇笔记")
+        docs = [vault.read(item["id"]) for item in items]
+        if book:
+            require(all(vault.info(note)["notebook_id"] == book["id"] for note in docs),
+                    "课程目录刚刚发生变动，请重新导出这本笔记")
+        scope, title = ("notebook", book["course"]) if book else ("all", "全部课程笔记")
+
     node, package = driver()
     spec = {"docs":docs, "assets":vault.assets.as_uri() + "/", "format":fmt,
-            "page":int(args.get("page", 1)), "browser":browser_path()}
+            "page":int(args.get("page", 1)), "browser":browser_path(),
+            "scope":scope, "title":title + " · 页间"}
     result = subprocess.run(
         [node, str(ROOT / "inkbook/render.cjs"), str(package)], input=json.dumps(spec).encode(),
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=150,
