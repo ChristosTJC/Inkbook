@@ -1,0 +1,10 @@
+/notebooks/
+/__pycache__/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.DS_Store
+/replay-notes/
+/replay-output/
