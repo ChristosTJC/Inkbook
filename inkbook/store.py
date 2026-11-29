@@ -141,7 +141,13 @@ SYNONYMS = (
     ("积分区域", "积分域", "积分范围", "取值范围"),
     ("留数", "residue", "洛朗展开的负一次项"),
     ("有限长直导线", "直电流", "有限导线", "毕奥萨伐尔", "毕奥萨法"),
+    ("高频", "频率越高", "频率升高", "提高频率", "增大频率", "频率变高"),
 )
+
+# A learner may remember a waveform getting shorter without recalling “衰减”.
+SMALLER_OUTPUT = re.compile(r"(?:输出(?:电压)?|幅值|幅度|波形|读数|电压)"
+                            r"(?:反而|反倒|随之|逐渐|越来越|会|却|变得|更|变)*"
+                            r"(?:减小|变小|下降|降低|衰减|低|小|矮)")
 
 
 def terms(text):
@@ -156,11 +162,50 @@ def terms(text):
 
 def concepts(text):
     text = canonical(text)
-    return {i for i, variants in enumerate(SYNONYMS) if any(v in text for v in variants)}
+    ids = {i for i, variants in enumerate(SYNONYMS) if any(v in text for v in variants)}
+    if SMALLER_OUTPUT.search(text):
+        ids.add(len(SYNONYMS))
+    return ids
 
 
-def excerpt(block):
-    return " ".join(str(block.get(k, "")) for k in ("label", "text", "caption", "key")).strip()
+def readable_text(block):
+    fields = (block.get(k) for k in ("label", "review_question", "text", "caption"))
+    text = " ".join(value for value in fields if value)
+    # Keep the citation's book and page; machine addresses are not study material.
+    text = re.sub(r"\[([^\]\n]+)\]\((?:https?://|file:/|/textbooks/)[^\s)]+\)", r"\1", text)
+    return " ".join(text.split())
+
+
+def matched_excerpt(text, phrases, words, limit=210):
+    if len(text) <= limit:
+        return text
+    folded = text.casefold()
+    for phrase in sorted(phrases,key=len,reverse=True):
+        at = folded.find(phrase)
+        if at >= 0:
+            start = min(len(text)-limit+2, max(0,at-35))
+            break
+    else:
+        # Overlapping windows preserve phrases at boundaries. Prefer a window with
+        # several matched terms over the first occurrence of a common syllable.
+        width = limit-2
+        markers = sorted(words, key=lambda term:(-len(term),term))[:64]
+        starts = range(0,len(text)-width+1,width//2)
+        start = max((*starts,len(text)-width),
+                    key=lambda pos: sum(len(term) for term in markers if term in folded[pos:pos+width]))
+    end = start+limit-2
+    return ("…" if start else "") + text[start:end] + ("…" if end<len(text) else "")
+
+
+def scoped_phrases(phrases, book):
+    names = sorted({canonical(n) for n in (book["course"],*book["aliases"])},key=len,reverse=True)
+    if phrases[0] in names:
+        return phrases,True
+    # Remove a course prefix only when followed by a separator or a course
+    # expression. In “概率课里讲的概率密度” the second “概率” is part of the concept.
+    prefix = re.compile(r"^(?:在|从|复习|查看|帮我找)?(?:"+"|".join(map(re.escape,names))+
+                        r")(?:[\s:：，,]+|(?:课程|笔记本|笔记|课)?(?:里面|里|中|上)(?:讲过的|讲的|的)?|(?:课程|课)的|的)")
+    return [prefix.sub("",p,count=1).strip() or p for p in phrases if p not in names],False
 
 
 class Vault:
@@ -278,29 +323,57 @@ class Vault:
     def search(self, query, related=None, limit=8, notebook=None):
         phrases = [string(query,"搜索内容",2000)] + list(related or [])
         require(len(phrases) <= 13 and all(isinstance(p,str) and len(p)<=2000 for p in phrases), "相关检索词无效")
+        phrases = [canonical(p) for p in phrases if p.strip()]
+        notes = self.all()
+        books = build_shelf(self._shelf_records(), notes, self.port)
+        labels = course_labels(books)
+        browse_course = notebook is None
+        if browse_course:
+            scope = mentioned_books(query,labels)
+        else:
+            book = resolve_book(notebook,books,labels)
+            scope = {book["id"]}
+            phrases,browse_course = scoped_phrases(phrases,book)
         words = set.union(*(terms(p) for p in phrases))
         ideas = set.union(*(concepts(p) for p in phrases))
         def score(s):
             t = terms(s)
             shared = len(words & t)
-            exact = any(canonical(p) in canonical(s) for p in phrases if p.strip())
-            return 3.0*shared/(1+math.sqrt(len(t))) + 6*len(ideas & concepts(s)) + 5*exact
+            clean = canonical(s)
+            exact = any(p in clean for p in phrases)
+            # After a paragraph-sized passage, additional detail should not
+            # keep pushing a matching derivation below a short unrelated label.
+            return 3.0*shared/(1+math.sqrt(min(len(t),120))) + 6*len(ideas & concepts(s)) + 5*exact
         found = []
-        notes = self.all()
-        books = build_shelf(self._shelf_records(), notes, self.port)
-        labels = course_labels(books)
-        scope = {resolve_book(notebook, books, labels)["id"]} if notebook is not None else mentioned_books(query, labels)
         for n in notes:
             book_id = notebook_id(n["course"])
             if scope is not None and book_id not in scope:
                 continue
-            ranks = sorted(((score(excerpt(b)),b) for b in n["blocks"]),key=lambda item:-item[0])
+            ranks = []
+            for block in n["blocks"]:
+                visible = readable_text(block)
+                strength = max(score(visible), score(block.get("review_question","")),
+                               .7*score(block.get("label","")), .3*score(block.get("key","")))
+                if strength:
+                    ranks.append((strength,block["id"],visible or "插图"))
+            ranks.sort(key=lambda item:-item[0])
             hit = ranks[0][0] if ranks else 0
-            course_terms = " ".join([n["course"], n["chapter"], *books[book_id]["aliases"]])
+            course_names = [n["course"], *books[book_id]["aliases"]]
+            course_terms = n["chapter"]
+            # Once a course is selected, its name alone cannot establish a
+            # content match. A query consisting of the course name still browses it.
+            if browse_course:
+                course_terms = " ".join([*course_names,course_terms])
             total = 2.8*score(n["title"]) + 1.7*score(" ".join(n.get("aliases",[]))) + score(course_terms) + 1.2*hit
             if total:
-                found.append({**self.info(n), "score":round(total,2), "matches":[{"block":b["id"],"excerpt":excerpt(b)[:210]} for s,b in ranks[:3] if s>0], "url":self.link(n)})
-        return sorted(found, key=lambda x:(-x["score"],x["title"]))[:max(1,min(int(limit),50))]
+                found.append((total,n,ranks[:3]))
+        results = []
+        for total,n,ranks in sorted(found, key=lambda item:(-item[0],item[1]["title"]))[:max(1,min(int(limit),50))]:
+            matches = [{"block":bid, "excerpt":matched_excerpt(visible,phrases,words), "url":self.link(n,bid)}
+                       for _,bid,visible in ranks]
+            results.append({**self.info(n),"score":round(total,2),"matches":matches,
+                            "url":matches[0]["url"] if matches else self.link(n)})
+        return results
 
     def asset(self, raw):
         require(isinstance(raw,bytes) and 0 < len(raw) <= MAX_IMAGE, "单张图片上限为 20 MiB")
@@ -326,6 +399,15 @@ class Vault:
         for name in ("key","label"):
             if data.get(name):
                 b[name] = string(data[name],name,180)
+        question = data.get("review_question")
+        if question not in (None, ""):
+            question = string(question, "自测问题", 280).strip()
+            require(len(question.splitlines()) == 1, "请用一行写下自测问题")
+            b["review_question"] = question
+        excluded = data.get("review_excluded", False)
+        require(isinstance(excluded, bool), "自测排除设置须为布尔值")
+        if excluded:
+            b["review_excluded"] = True
         if kind == "image":
             self.asset_path(data.get("asset"))
             b.update(asset=data["asset"],caption=str(data.get("caption",""))[:2000],**layout(data))
@@ -450,7 +532,8 @@ class Vault:
             i = self.position(n,block_id)-1
             require(i>=0 and isinstance(changes,dict),"请选择要编辑的块")
             old = n["blocks"][i]
-            allowed = {"label","caption","align","width","strokes"} if old["kind"]=="image" else {"label","text"}
+            allowed = {"label","review_question","review_excluded"}
+            allowed.update(("caption","align","width","strokes") if old["kind"]=="image" else ("text",))
             require(set(changes)<=allowed, "包含不能局部修改的字段")
             new = self.block({**old,**changes})
             new["id"] = old["id"]

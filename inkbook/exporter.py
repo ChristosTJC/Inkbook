@@ -82,6 +82,7 @@ def export_bytes(vault, args):
 
     node, package = driver()
     spec = {"docs":docs, "assets":vault.assets.as_uri() + "/", "format":fmt,
+            "bookOrigin":f"http://127.0.0.1:{vault.port}",
             "page":int(args.get("page", 1)), "browser":browser_path(),
             "scope":scope, "title":title + " · 页间"}
     result = subprocess.run(

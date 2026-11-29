@@ -11,6 +11,32 @@ const Book = (() => {
   const oldImage = md.renderer.rules.image;
   md.renderer.rules.image = (tokens,i,...rest) => safeImage.test(tokens[i].attrGet('src') || '')
     ? oldImage(tokens,i,...rest) : md.utils.escapeHtml(tokens[i].content || '图片');
+  const sourceLink = /^(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)?(\/textbooks\/tb-[0-9a-f]{24}\/)(book\.(?:pdf|epub)|page-[1-9]\d{0,4}\.pdf)(#page=[1-9]\d*)?$/;
+  md.renderer.rules.link_open = (tokens,i,options,env,renderer) => {
+    const token=tokens[i], match=sourceLink.exec(token.attrGet('href')||'');
+    if(match){
+      let filename=match[2];
+      if(filename==='book.epub'){
+        // Older citations stored the EPUB position in their label, even though the URL opened the cover.
+        let label='';
+        for(let j=i+1;j<tokens.length&&tokens[j].type!=='link_close';j++)label+=tokens[j].content;
+        const position=/^教材依据[\s\S]*EPUB 排版位置 ([1-9]\d{0,4})$/.exec(label);
+        if(position)filename='page-'+position[1]+'.pdf';
+      }
+      const route=match[1]+filename, fragment=match[3]||'';
+      const files=window.inkTextbookFiles;
+      if(files && !files[route]){
+        token.attrs=token.attrs.filter(([name])=>name!=='href');
+        token.attrSet('aria-disabled','true');token.attrSet('title','当前笔记库里没有这本教材的原文件');
+      }else{
+        if(files) token.attrSet('href',files[route]+fragment);
+        else if(window.inkBookOrigin || location.protocol!=='file:')
+          token.attrSet('href',(window.inkBookOrigin||'')+route+fragment);
+        token.attrSet('target','_blank');token.attrSet('rel','noopener');
+      }
+    }
+    return renderer.renderToken(tokens,i,options);
+  };
   function math(source, display) {
     return katex.renderToString(source.trim(), {displayMode:display, throwOnError:false, trust:false,
       strict:'ignore', output:'htmlAndMathml', maxExpand:1000, maxSize:40});
@@ -80,7 +106,12 @@ const Book = (() => {
   }
   async function figure(b) {
     const f=el('figure','figure'), box=el('div','image-surface'), img=el('img');
-    img.alt=b.caption || b.label || '笔记插图'; img.src=(window.inkAssetBase || '/assets/')+b.asset;
+    const caption=el('figcaption');
+    if(b.caption){
+      caption.innerHTML=md.renderInline(b.caption);
+      for(const nested of caption.querySelectorAll('img'))nested.replaceWith(nested.alt);
+    }
+    img.alt=b.label || caption.textContent || '笔记插图'; img.src=(window.inkAssetBase || '/assets/')+b.asset;
     await img.decode();
     const w=img.naturalWidth,h=img.naturalHeight;
     box.style.width=(b.width||88)+'%';
@@ -90,7 +121,7 @@ const Book = (() => {
     const overlay=svgTag('svg',{class:'ink-overlay','aria-hidden':'true'});
     paint(overlay,b.strokes,w,h);
     box.append(img,overlay); f.append(box);
-    if (b.caption) f.append(el('figcaption','',b.caption));
+    if (b.caption) f.append(caption);
     return f;
   }
   function inkText(root, key) {
@@ -348,5 +379,5 @@ const Book = (() => {
     }
     return sheets;
   }
-  return {el,svgTag,paint,paginate};
+  return {el,svgTag,paint,paginate,blockUnits,inline:source=>md.renderInline(source)};
 })();

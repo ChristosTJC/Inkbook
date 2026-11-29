@@ -52,7 +52,10 @@ class TextbookSession:
                 if not hit["excerpt"]:
                     raise ValueError("此页暂时没有可核对的文字，请先核对原页或把说明标为补充。")
                 citation = hit["citation"].replace("[","［").replace("]","］")
-                link = "[教材依据 · "+citation+"]("+hit["url"]+")"
+                book = selected["book"]
+                link = "[教材依据 · "+citation+"]("+textbooks.book_route(book,ref["page"])+")"
+                if book["format"]=="EPUB":
+                    link += " · [打开 EPUB 原书]("+textbooks.book_route(book)+")"
                 field = "caption" if item.get("kind")=="image" else "text"
                 item[field] = (item.get(field,"")+"\n\n"+link).strip()
             rendered.append(item)
@@ -69,7 +72,8 @@ def register_textbooks(app, session, importer):
     @app.register
     def lookup_textbook(course:str,query:str="",grade:str|None=None,book_id:str="",page:int|None=None,limit:int=5)->dict:
         """Search actual book headings and page text. Pass a returned physical page to read it and obtain a verified citation. OCR, printed page and PDF page are labeled separately."""
-        return session.lookup(course,query,grade,book_id,page,limit)
+        result = session.lookup(course,query,grade,book_id,page,limit)
+        return textbooks.local_page_links(session.vault,result) if page is not None else result
 
     @app.register
     def download_textbook(course:str,title:str,source_url:str,download_url:str="",grade:str|None=None,

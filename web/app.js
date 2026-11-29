@@ -23,6 +23,22 @@ let notebooks=[], activeBook=null, shelfStamp=null, exporting=false, refreshPend
 const mobileView=matchMedia('(max-width:620px)');
 const bookUrl=id=>'?book='+encodeURIComponent(id);
 const noteUrl=(id,anchor)=>'?note='+encodeURIComponent(id)+(anchor?'#'+encodeURIComponent(anchor):'');
+let returnReviewFocus=null;
+const courseReview=createCourseReview({
+  request:api,noteLink:noteUrl,bookLink:bookUrl,follow:url=>navigate(url).catch(navigationError),
+  leave:()=>{
+    const params=new URLSearchParams(location.search);
+    returnReviewFocus=params.get('review');
+    if(history.state?.reviewOpened) history.back();
+    else { history.replaceState(null,'',location.pathname);route().catch(navigationError); }
+  }
+});
+function startCourseReview(book){
+  if(!book)return;
+  history.pushState({reviewOpened:true},'','?review='+encodeURIComponent(book.id));
+  route().catch(navigationError);
+}
+click('startReview',()=>startCourseReview(activeBook));
 const placeKey=id=>'inkbook-reading-'+id;
 const pageKey=id=>'inkbook-page-'+id;
 function lastPlace(book){
@@ -114,7 +130,10 @@ function drawShelf(){
     label.append(el('span','cover-title',book.course));
     cover.append(label,el('span','cover-elastic'));
     const stats=el('span','book-card-stats',book.chapters.length+' 章 · '+book.count+' 篇笔记');
-    a.append(cover,stats);navLink(a,true);return a;
+    a.append(cover,stats);navLink(a,true);
+    const tile=el('div','book-tile'),review=el('button','shelf-review','自测');
+    review.type='button';review.dataset.book=book.id;review.setAttribute('aria-label','自测 · '+book.course);
+    review.onclick=()=>startCourseReview(book);tile.append(a,review);return tile;
   });
   grid.replaceChildren(...cards);
   $('libraryCount').textContent=notebooks.length+' 本笔记本 · '+notebooks.reduce((sum,b)=>sum+b.count,0)+' 篇笔记';
@@ -237,22 +256,35 @@ async function enterBook(book,job,anchor=null){
 async function route(fromShelf=false){
   const job=++loadToken;window.inkReady=false;delete window.inkError;setDrawer(false);
   const params=new URLSearchParams(location.search),id=params.get('note'),bookId=params.get('book')||params.get('notebook');
-  if(!id&&!bookId)showShelf();
+  const reviewId=params.get('review');
+  if(!reviewId)courseReview.close();
+  if(reviewId||(!id&&!bookId))showShelf();
   await syncBooks(job);if(job!==loadToken)return;
-  if(id)await locateNote(id,decodeURIComponent(location.hash.slice(1)),job);
+  if(reviewId){
+    const book=notebooks.find(b=>b.id===reviewId||b.course===reviewId);
+    if(!book)throw new Error('找不到这门自测课程');
+    document.title=book.course+' · 自测';await courseReview.open(book);
+  }
+  else if(id)await locateNote(id,decodeURIComponent(location.hash.slice(1)),job);
   else if(bookId){
     const book=notebooks.find(b=>b.id===bookId||b.course===bookId);
     if(!book)throw new Error('找不到指定的科目笔记本');
     await enterBook(book,job,decodeURIComponent(location.hash.slice(1)));
     if(fromShelf&&book.count&&job===loadToken)setDrawer(true);
   }
-  if(job===loadToken)window.inkReady=true;
+  if(job===loadToken){
+    window.inkReady=true;
+    if(returnReviewFocus&&!reviewId){
+      const focus=activeBook?$('startReview'):[...document.querySelectorAll('.shelf-review')].find(b=>b.dataset.book===returnReviewFocus);
+      focus?.focus();returnReviewFocus=null;
+    }
+  }
 }
 async function navigate(url,fromShelf=false){
   if(new URL(url,location.href).href!==location.href)history.pushState(null,'',url);
   window.scrollTo(0,0);await route(fromShelf);
 }
-function navigationError(err){showShelf();window.inkError=err.message;window.inkReady=true;toast(err.message);}
+function navigationError(err){courseReview.close();showShelf();window.inkError=err.message;window.inkReady=true;toast(err.message);}
 async function refresh(){
   if(refreshPending||!window.inkReady||document.querySelector('dialog[open]')||document.hidden)return;
   refreshPending=true;const job=loadToken;
@@ -328,6 +360,13 @@ $('moveNoteForm').onsubmit=async e=>{
     toast(r.status==='already_present'?'这篇笔记已在此处':'已移到《'+current.course+' / '+current.chapter+'》');
   }catch(err){$('moveNoteError').textContent=err.message;$('moveNoteError').hidden=false;}finally{submit.disabled=false;}
 };
+function updateReviewFields(){
+  const excluded=$('reviewExcluded').checked;
+  $('reviewPrompt').disabled=excluded;
+  $('reviewPromptHint').hidden=excluded||!!$('reviewPrompt').value.trim();
+}
+$('reviewPrompt').oninput=updateReviewFields;
+$('reviewExcluded').onchange=updateReviewFields;
 function showEditor(n,id=null,kind='markdown',asset=null,after=null){
   const i=n.blocks.findIndex(b=>b.id===id),b=n.blocks[i];
   editor={n,id:b?.id||null,kind:b?.kind||kind,asset:b?.asset||asset,strokes:structuredClone(b?.strokes||[]),tool:'pen',active:null};
@@ -336,6 +375,8 @@ function showEditor(n,id=null,kind='markdown',asset=null,after=null){
   if(!b)$('blockSelect').add(new Option('新增'+(kind==='image'?'图片':'文字'),'new'));$('blockSelect').value=b?.id||'new';
   $('after').replaceChildren(new Option('小节开头',''),...n.blocks.filter(k=>k.id!==b?.id).map(k=>new Option(short(k),k.id)));$('after').value=pos;
   $('editPath').textContent=pathText(n);$('editAlert').hidden=true;$('label').value=b?.label||'';$('source').value=b?.text||'';$('isAside').checked=editor.kind==='aside';$('isAside').disabled=!!b;
+  $('reviewPrompt').value=b?.review_question||'';
+  $('reviewExcluded').checked=!!b?.review_excluded;updateReviewFields();
   const image=editor.kind==='image';$('textFields').hidden=image;$('imageFields').hidden=!image;$('move').hidden=!b;$('remove').hidden=!b;
   $('caption').value=b?.caption||'';$('width').value=b?.width||88;$('widthValue').textContent=$('width').value+'%';$('align').value=b?.align||'center';
   if(image){$('editImg').src='/assets/'+editor.asset;$('editImg').decode().then(paint).catch(e=>toast(e.message));}
@@ -371,6 +412,10 @@ async function saved(r){$('editDialog').close();await catalog();await openNote(r
 click('save',async()=>{try{
   const n=editor.n,isImage=editor.kind==='image',label=$('label').value;
   const fields=isImage?{label,caption:$('caption').value,width:+$('width').value,align:$('align').value,strokes:editor.strokes}:{label,text:$('source').value};
+  const original=n.blocks.find(b=>b.id===editor.id);
+  const prompt=$('reviewPrompt').value.trim(),excluded=$('reviewExcluded').checked;
+  if(prompt!==(original?.review_question||''))fields.review_question=prompt;
+  if(excluded!==!!original?.review_excluded)fields.review_excluded=excluded;
   const r=editor.id?await api('edit',{note_id:n.id,version:n.version,block_id:editor.id,changes:fields}):
     await api('insert',{note_id:n.id,version:n.version,after:$('after').value||null,blocks:[{...fields,kind:isImage?'image':$('isAside').checked?'aside':'markdown',...(isImage?{asset:editor.asset}:{})}]});
   await saved(r);

@@ -1,5 +1,6 @@
 """Private, course- and grade-scoped source books. An install publishes a complete folder."""
 import hashlib
+import io
 import json
 import os
 import re
@@ -10,12 +11,13 @@ import time
 import zipfile
 from contextlib import closing
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pymupdf
 
 from . import textbook_sources as sources
 from .store import atomic, require, string, write_lock
-from .textbook_index import around, build_index, markdown_index, page_hits, section_at, words
+from .textbook_index import around, build_index, layout_epub, markdown_index, page_hits, section_at, words
 from .textbook_ocr import PageOCR, cached_lines
 
 
@@ -72,10 +74,19 @@ def entries(folder):
             if not p.parent.name.startswith(".")]
 
 
+def book_route(meta, page=None):
+    base_url = '/textbooks/' + meta['book_id'] + '/'
+    if page is None:
+        return base_url + 'book.' + meta['format'].lower()
+    if meta['format'] == 'PDF':
+        return f'{base_url}book.pdf#page={page}'
+    return f'{base_url}page-{page}.pdf'
+
+
 def public_info(v, directory, meta):
     suffix = meta["format"].lower()
     return {**meta,"original_path":str(directory/("原书."+suffix)),"index_path":str(directory/"教材索引.md"),
-            "url":f"http://127.0.0.1:{v.port}/textbooks/{meta['book_id']}/book.{suffix}"}
+            "url":f"http://127.0.0.1:{v.port}"+book_route(meta)}
 
 
 def list_books(v, course):
@@ -331,17 +342,53 @@ def lookup(v,course,query="",*,grade=None,book_id="",page=None,limit=5):
                                     "书页 "+label if label else "",location) if x)
             results.append({"page":n,"printed_page":label or None,"printed_basis":basis,"section":section,
                             "extraction":mode,"excerpt":around(body,query,1500 if page is not None else 240),
-                            "citation":cite,"url":public_info(v,d,m)["url"]+("#page="+str(n) if m["format"]=="PDF" else "")})
+                            "citation":cite,"url":f"http://127.0.0.1:{v.port}"+book_route(m,n)})
     return {"status":"ready","book_id":selected,"course":book["course"],"grade":grade,"results":results}
 
 
+def local_page_links(v, result):
+    """Offer an actual on-disk page when a chat client cannot start the reading server."""
+    for hit in result['results']:
+        url = urlsplit(hit['url'])
+        source = served_file(v,result['book_id'],url.path.rsplit('/',1)[-1])
+        if source.is_file():
+            hit['file_url'] = source.as_uri() + ('#'+url.fragment if url.fragment else '')
+            if os.environ.get('INKBOOK_PREVIEW')=='file':
+                hit['editor_url'], hit['url'] = hit['url'], hit['file_url']
+    return result
+
+
+def epub_page_copy(directory, position):
+    target = directory / '排版页' / f'page-{position}.pdf'
+    if target.is_file():
+        return target
+    with write_lock(target.parent):
+        if not target.is_file():
+            data = io.BytesIO()
+            with pymupdf.open(directory / '原书.epub') as doc, pymupdf.DocumentWriter(data) as writer:
+                layout_epub(doc)
+                page = doc[position-1]
+                device = writer.begin_page(page.rect)
+                # Write just this reflowed page, preserving selectable text, vectors and illustrations.
+                mu = pymupdf.mupdf
+                mu.fz_run_page(page.this, device.this, mu.FzMatrix(), mu.FzCookie())
+                writer.end_page()
+            atomic(target, data.getvalue())
+    return target
+
+
 def served_file(v,book_id,filename):
-    require(re.fullmatch(r"tb-[0-9a-f]{24}",book_id) and filename in ("book.pdf","book.epub","index.md"),"教材地址无效")
+    page_request = re.fullmatch(r'page-([1-9]\d{0,4})\.pdf',filename)
+    require(re.fullmatch(r"tb-[0-9a-f]{24}",book_id) and (page_request or filename in ("book.pdf","book.epub","index.md")),"教材地址无效")
     for path in (v.root/"课程").glob("*"+"/教材/*/*/书目信息.json"):
         if path.parent.name.startswith(".") or not path.parent.name.endswith(book_id[3:13]):
             continue
         m = read_json(path)
         if m["book_id"]==book_id:
+            if page_request:
+                position = int(page_request[1])
+                require(m['format']=='EPUB' and position<=m['pages'], '该教材没有此 EPUB 排版位置')
+                return epub_page_copy(path.parent, position)
             target = path.parent / ("教材索引.md" if filename=="index.md" else "原书."+m["format"].lower())
             require(filename=="index.md" or filename.endswith("."+m["format"].lower()),"教材格式不符")
             return target

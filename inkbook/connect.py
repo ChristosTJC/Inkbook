@@ -1,12 +1,121 @@
-"""Register an absolute entry point and vault in the user's Codex MCP configuration."""
+"""Connect a learning project or the user's Codex MCP configuration to one vault."""
+import codecs
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 
-from .store import ROOT
+from .store import ROOT, write_lock
+
+
+PROJECT_START = "<!-- inkbook:study-notes:start -->"
+PROJECT_END = "<!-- inkbook:study-notes:end -->"
+
+
+def project_guidance(vault, course=None):
+    if course is not None and (not course.strip() or len(course) > 180 or
+                                any(ord(c) < 32 for c in course)):
+        raise ValueError("请提供单行的课程名称，最多 180 字")
+    course_hint = ("本项目默认课程为 " + json.dumps(course.strip(), ensure_ascii=False) + "，学生点名其他课程时按当次要求。"
+                   if course else "从当前讨论确定课程，优先使用学生点名的课程。")
+    args = [sys.executable, "-X", "utf8", str(ROOT / "notebook.py"),
+            "--vault", str(vault.root), "--port", str(vault.port), "call"]
+    return "\n".join([
+        PROJECT_START, "## 学习笔记用 Inkbook", "",
+        "在学习对话中理解整句意图。「做个笔记」「这题记下，帮助以后复习」「记一下刚才卡住的地方」「把图贴进去」均要求写入 Inkbook。"
+        "学生只在提问、问用法、引用例句或明确说「先别记」时继续讨论。明确要求单独的 Markdown 文件时按指定格式交付。"
+        + course_hint, "",
+        f"读取这台电脑上的工作说明 {ROOT / 'AGENTS.md'}。已连接到这份笔记库的 Inkbook MCP 可直接使用。"
+        "其他有本机命令权限的学习对话使用下列 Python 入口；可在当前项目目录执行，参数和中文原文通过 UTF-8 JSON 传递。", "",
+        "~~~python", "import json, subprocess", "",
+        "def inkbook(action, params, *, viewer=False):",
+        f"    command = {args!r} + [action]",
+        "    if viewer:", "        command.append('--viewer')",
+        "    output = subprocess.check_output(command, input=json.dumps(params, ensure_ascii=False).encode('utf-8'))",
+        "    return json.loads(output)", "~~~", "",
+        "先用 notebooks 确认课程，首次为新课或新年级记录时用 prepare_textbook；search 检索后用 read 阅读候选原段。"
+        "在对应块旁 insert，缺少合适小节时 create；题图和截图先用 image 导入原图。"
+        "以上均为 CLI 操作名，MCP 使用同义工具。稳定 key 用于重复记录时去重。", "",
+        "写入时请求预览链接，再用返回的 note_id 和 read 回读，核对该段内容与附件。本机命令可用时用上方入口回读，以确认写入的就是本项目绑定的笔记库。"
+        "回复给出课程 → 章节 → 小节及可打开的 url。重复时给出现有段落。若无工具权限或写入失败，说明具体障碍和未入库状态。", PROJECT_END,
+    ])
+
+
+def merged_guidance(original, block):
+    bom = codecs.BOM_UTF8 if original.startswith(codecs.BOM_UTF8) else b""
+    try:
+        source = original[len(bom):].decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError("原有项目指令采用其他字符编码，请先另存为 UTF-8。原文件已保留。") from error
+    if "\x00" in source:
+        raise ValueError("原有项目指令含空字符，请先另存为 UTF-8。原文件已保留。")
+    line_end = re.search(r"\r\n|\n|\r", source)
+    newline = line_end.group() if line_end else "\n"
+    block = block.replace("\n", newline)
+    starts, ends = [], []
+    offset = 0
+    for line in source.splitlines(keepends=True):
+        marker = line.strip().casefold()
+        if marker == PROJECT_START:
+            starts.append(offset)
+        elif marker == PROJECT_END:
+            ends.append(offset + len(line.rstrip("\r\n")))
+        offset += len(line)
+    if not starts and not ends:
+        gap = "" if not source else newline if source.endswith(("\n", "\r")) else newline * 2
+        updated = source + gap + block + newline
+    elif len(starts) == len(ends) == 1 and starts[0] < ends[0]:
+        updated = source[:starts[0]] + block + source[ends[0]:]
+    else:
+        raise ValueError("已有 Inkbook 指令标记不完整或有多组，请核对项目指令。原文件已保留。")
+    return bom + updated.encode("utf-8")
+
+
+def connect_project(vault, project, *, course=None, show=False):
+    project = Path(project).expanduser().resolve()
+    if not project.is_dir():
+        raise ValueError("请选择已经存在的课程项目文件夹")
+    override = project / "AGENTS.override.md"
+    path = override if override.is_file() and override.read_bytes().strip() else project / "AGENTS.md"
+    block = project_guidance(vault, course)
+    if show:
+        print(block)
+        return
+    if path.resolve().parent != project or path.is_symlink():
+        raise ValueError("当前项目指令是指向另一位置的链接。可用 --show 查看本项目要添加的指令。")
+    # Serialize two installations targeting the same project, even from different vaults.
+    key = hashlib.sha256(os.path.normcase(str(project)).encode()).hexdigest()[:20]
+    with write_lock(Path(tempfile.gettempdir()) / ("inkbook-link-" + key)):
+        exists = path.exists()
+        original = path.read_bytes() if exists else b""
+        updated = merged_guidance(original, block)
+        status = "already_connected" if updated == original else "connected"
+        if updated != original:
+            temp = tempfile.NamedTemporaryFile(dir=project, prefix=".inkbook-link-", delete=False)
+            tmp = Path(temp.name)
+            try:
+                with temp:
+                    temp.write(updated)
+                    temp.flush()
+                    os.fsync(temp.fileno())
+                if exists:
+                    tmp.chmod(stat.S_IMODE(path.stat().st_mode))
+                if path.exists() != exists or (exists and path.read_bytes() != original):
+                    raise ValueError("项目指令刚被其他程序修改，请重新运行接入命令")
+                os.replace(tmp, path)
+            finally:
+                tmp.unlink(missing_ok=True)
+        if path.read_bytes() != updated:
+            raise ValueError("项目指令在核对时已变化，请重新读取并检查")
+    result = {"status":status, "instructions":str(path), "vault":str(vault.root), "course":course,
+              "message":"项目指令已核对。请在该文件夹的学习对话中说「列出我的 Inkbook 课程」检查连接。"}
+    print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 def codex_cli():

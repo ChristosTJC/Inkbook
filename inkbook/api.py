@@ -16,12 +16,17 @@ def notebook_scope(v, notebook=None, course=None):
 
 
 def dispatch(v, name, args, *, local=False):
+    if name in ("review_deck", "review_answer", "review_mark"):
+        from . import review
+        action = {"review_deck":review.deck, "review_answer":review.answer, "review_mark":review.mark}[name]
+        return action(v, **args)
     if name in ("textbooks","prepare_textbook","import_textbook","download_textbook","lookup_textbook"):
         from . import textbooks
         if name == "textbooks":
             return textbooks.list_books(v,**args)
         if name == "lookup_textbook":
-            return textbooks.lookup(v,**args)
+            result = textbooks.lookup(v,**args)
+            return textbooks.local_page_links(v,result) if local and args.get('page') is not None else result
         require(local,"请从本地学习对话或命令行接入教材")
         if name == "prepare_textbook":
             return textbooks.prepare(v,**args)

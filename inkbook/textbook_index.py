@@ -162,6 +162,11 @@ def scan_outline(contents, candidates, labels, db):
     return outline
 
 
+def layout_epub(document):
+    """Keep an EPUB citation's reading position identical to the indexed page."""
+    document.layout(width=540, height=760, fontsize=12)
+
+
 def build_index(source, directory, cache, *, full_ocr=False):
     epub = source.suffix.lower() == ".epub"
     db = sqlite3.connect(directory / "索引.sqlite3")
@@ -177,7 +182,7 @@ def build_index(source, directory, cache, *, full_ocr=False):
             if doc.needs_pass or len(doc) == 0:
                 raise ValueError("教材有密码或没有可读取的页。")
             if epub:
-                doc.layout(width=540, height=760, fontsize=12)
+                layout_epub(doc)
             total = len(doc)
             if total > 12000:
                 raise ValueError("单册超过 12000 页，请按实际分册导入。")
@@ -287,7 +292,8 @@ def index_html(directory, info):
     location = 'PDF 页' if pdf else 'EPUB 排版位置'
     rows = []
     for n,_,title,label in index_rows(directory):
-        target = f'<a href="{filename}#page={n}">{n}</a>' if pdf else str(n)
+        href = f'{filename}#page={n}' if pdf else f'page-{n}.pdf'
+        target = f'<a href="{href}">{n}</a>'
         rows.append(f'<tr><td>{escape(title)}</td><td>{escape(label or "—")}</td><td>{target}</td></tr>')
     scope = ' · '.join(escape(x) for x in (info['course'],info['grade'],info['edition']) if x)
     title = escape(info['title'])

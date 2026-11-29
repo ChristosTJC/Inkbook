@@ -8,11 +8,12 @@ async function render() {
   const browser = await chromium.launch({executablePath:cfg.browser || undefined, headless:true});
   try {
     const page = await browser.newPage({viewport:{width:1100,height:1300},deviceScaleFactor:2});
-    await page.addInitScript(({docs, assets, title, scope, format})=>{
+    await page.addInitScript(({docs, assets, title, scope, format, bookOrigin})=>{
       window.inkSnapshot = docs;
       window.inkAssetBase = assets;
+      window.inkBookOrigin = bookOrigin;
       window.inkPrint = {title, scope, format};
-    }, {docs:cfg.docs,assets:cfg.assets,title:cfg.title,scope:cfg.scope,format:cfg.format});
+    }, {docs:cfg.docs,assets:cfg.assets,title:cfg.title,scope:cfg.scope,format:cfg.format,bookOrigin:cfg.bookOrigin});
     await page.goto(pathToFileURL(path.resolve(__dirname, '../web/print.html')).href);
     await page.waitForFunction(()=>window.inkReady || window.inkError, null, {timeout:90000});
     const error = await page.evaluate(()=>window.inkError);

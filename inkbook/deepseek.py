@@ -60,7 +60,7 @@ def for_model(value):
         return [for_model(item) for item in value]
     if isinstance(value, dict):
         return {k: for_model(v) for k, v in value.items()
-                if k not in {"url", "editor_url", "preview_file", "viewer_message", "original_path", "index_path"}}
+                if k not in {"url", "file_url", "editor_url", "preview_file", "viewer_message", "original_path", "index_path"}}
     return value
 
 
@@ -128,6 +128,9 @@ class StudyChat:
         if data.get("url"):
             label = data.get("path") or " → ".join(data[k] for k in ("course", "chapter", "title") if data.get(k))
             self.show_link(f"{label}  {data['url']}")
+        elif function["name"] == "search_notes" and not args.get("for_recording"):
+            for note in data["results"][:3]:
+                self.show_link(f"{note['course']} → {note['chapter']} → {note['title']}  {note['url']}")
         elif function["name"] == "list_notebooks" and (args.get("course") or args.get("notebook")):
             for book in data["notebooks"]:
                 self.show_link(f"{book['course']}  {book['url']}")

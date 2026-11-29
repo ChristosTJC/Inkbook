@@ -58,8 +58,13 @@ async function pagination(page) {
   for(let i=0;i<count;i++) {
     if(i) await page.locator('#next').click();
     assert(await page.locator('.sheet:visible .page-flow').evaluate(e=>!e.lastElementChild || e.lastElementChild.offsetTop+e.lastElementChild.offsetHeight<=e.clientHeight+1));
+    assert(await page.locator('.sheet:visible').evaluate(sheet=>{
+      const title=sheet.querySelector('.paper-title'), flow=sheet.querySelector('.page-flow');
+      return title.getBoundingClientRect().bottom<=flow.getBoundingClientRect().top &&
+        (sheet.classList.contains('continuation') || title.offsetHeight>parseFloat(getComputedStyle(title).lineHeight)*1.5);
+    }));
   }
-  return {pages:count,table_rows:75,paragraph_preserved:true,matrix_integral_vector:true};
+  return {pages:count,table_rows:75,paragraph_preserved:true,matrix_integral_vector:true,title_clear:true};
 }
 async function arrowTest(page){
   const source=spec.block,target=spec.target;
@@ -179,9 +184,11 @@ async function main() {
     page.on('pageerror',err=>{errors.push(String(err));console.error(err.message);});
     page.on('console',msg=>{if(msg.type()==='error') console.error(msg.text());});
     page.on('response',res=>{if(res.status()>=400) console.error(res.status(),new URL(res.url()).pathname);});
-    await page.goto(spec.mode==='bookshelf' ? origin+'/' : origin+'/?note='+spec.note+'#'+spec.block);
+    const fromShelf=['bookshelf','review'].includes(spec.mode);
+    await page.goto(fromShelf ? origin+'/' : origin+'/?note='+spec.note+'#'+spec.block);
     await ready(page);
-    const tests={pagination,arrows:arrowTest,visual:previewTest,bookshelf:require('./check_bookshelf.cjs')};
+    const tests={pagination,arrows:arrowTest,visual:previewTest,bookshelf:require('./check_bookshelf.cjs'),
+      sourceLinks:require('./check_source_links.cjs'),review:require('./check_review.cjs')};
     const results=await tests[spec.mode](page,spec);
     assert.deepEqual(errors,[]);
     return {...results,browser_errors:errors};

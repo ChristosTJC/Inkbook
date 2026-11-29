@@ -17,6 +17,10 @@ class NewBlock(BaseModel):
     kind: Literal["markdown","aside","image"] = "markdown"
     key: str = Field(description="Stable idea key. Reuse an existing key for a repeat. Give the figure its own key.")
     label: str | None = None
+    review_question: str | None = Field(default=None, max_length=280,
+        description="Optional focused recall question answered by this exact block. Keep quoted source wording untouched.")
+    review_excluded: bool | None = Field(default=None,
+        description="Set true when the student asks to remove this block from self-tests. Set false to restore it.")
     text: str | None = Field(default=None, description="Editable Markdown with $inline$ or $$display$$ LaTeX.")
     asset: str | None = None
     caption: str | None = None
@@ -28,7 +32,12 @@ class NewBlock(BaseModel):
 def notebook_tools(v: Vault, *, image_importer=None, textbook_importer=None, web_search=None):
     from .viewer import with_viewer
     app=StdioTools((
-        "正常学习时只讨论。收到「记一下」等明确指令，结合当前对话解析指代和范围。"
+        "正常学习时只讨论。「这道题做个笔记」「记下，帮助以后复习」「补到笔记」都是明确的记录指令，结合当前对话解析范围。"
+        "写入后用回执的 note_id 重读笔记，核对目标块和配图，再报告已存入 Inkbook。单独生成 Markdown 的回执仅代表该文件。"
+        "记录学生卡住的原因、适用条件等可复习要点时，可在对应原文块的 review_question 填一个具体自测题。"
+        "题干保留学生的疑问，答案来自同块。只有要点适合自测时才附题，逐字保留的正文照录。已有块要加题，用 edit_block 只改 review_question。"
+        "学生要考前自测时，review_deck 取本科的题，先只问一道；学生作答或要求揭晓后用 review_answer 阅读原解释。"
+        "学生明确表示掌握或想再练时才 review_mark。"
         "首次为某科目或新年级记录时先 prepare_textbook，携带用户给出的书名、年级、版次、作者或 ISBN。"
         "先找已有原书，再主动联网寻找出版社、作者或开放馆藏的全文。遇到书目线索，用客户端网页搜索核对正式页面、版次及下载入口后调用 download_textbook。"
         "无法区分两个版本时只问一句；找不到可下载原书仍记录讨论，说明教材待核。"
@@ -51,15 +60,15 @@ def notebook_tools(v: Vault, *, image_importer=None, textbook_importer=None, web
     @app.register
     def search_notes(query:str, related:list[str]|None=None, limit:int=8,
                      notebook:str|None=None, course:str|None=None, grade:str|None=None, for_recording:bool=False)->dict:
-        """Search on-disk notes. Pass notebook or course when the class is known, e.g. 大物.
-        A scoped query only returns notes in that course. Use related for alternative terminology."""
+        """Search saved notes, with each match linked to its exact block. Return a matching url when the student wants to revisit a passage.
+        For a capture request set for_recording=true. Pass the known course or notebook and use related for alternative terminology."""
         scope = notebook_scope(v,notebook,course)
         result = {}
         if for_recording and scope:
             ready = books.prepare(scope,grade)
             result["textbook"] = (books.lookup(scope,query[:360],grade,limit=3)
                                   if ready["status"]=="ready" else ready)
-        return {**result,"results":v.search(query,related,limit,notebook=scope)}
+        return {**result,"results":finish(v.search(query,related,limit,notebook=scope))}
     @app.register
     def list_notebooks(notebook:str|None=None,course:str|None=None)->dict:
         """List real course notebooks, including empty ones. Pass a course or ID to return its chapters, notes and an openable course link."""
@@ -74,6 +83,19 @@ def notebook_tools(v: Vault, *, image_importer=None, textbook_importer=None, web
     def read_note(note_id:str)->dict:
         """Read the current note and revision. course_convention_sources names the originating notes and chapters, with the current note first. Preserve its notation when textbooks differ."""
         return finish(v.context(note_id))
+    @app.register
+    def review_deck(notebook:str)->dict:
+        """List this course's self-test questions and progress. Ask one question at a time and wait before revealing."""
+        return dispatch(v,"review_deck",{"notebook":notebook})
+    @app.register
+    def review_answer(notebook:str,note_id:str,block_id:str)->dict:
+        """Reveal the selected question's current original note block, figure, sources and revision."""
+        return finish(dispatch(v,"review_answer",{"notebook":notebook,"note_id":note_id,"block_id":block_id}))
+    @app.register
+    def review_mark(notebook:str,note_id:str,block_id:str,revision:str,state:Literal["again","known"])->dict:
+        """Record an explicit self-assessment after showing the original answer. Pass its returned revision."""
+        return dispatch(v,"review_mark",{"notebook":notebook,"note_id":note_id,"block_id":block_id,
+                                         "revision":revision,"state":state})
     @app.register
     def create_note(chapter:str,title:str,course:str|None=None,blocks:list[NewBlock]|None=None,aliases:list[str]|None=None,conventions:list[str]|None=None,paper:Literal["ruled","grid"]="ruled",notebook:str|None=None,grade:str|None=None)->dict:
         """Create a topic under the chosen course/chapter only after inspecting candidates. The same path is idempotent."""
@@ -102,7 +124,7 @@ def notebook_tools(v: Vault, *, image_importer=None, textbook_importer=None, web
         return {**finish(v.insert(note_id,version,after,books.cited_blocks(course,grade,blocks))),"textbook_status":status}
     @app.register
     def edit_block(note_id:str,version:str,block_id:str,changes:dict,grade:str|None=None)->dict:
-        """Patch only named fields. Text accepts text/label. Images accept caption, width (15–100%), align, strokes or label."""
+        """Patch only named fields. Text accepts text/label. Images accept caption, width, align, strokes or label. All kinds accept review_question (empty clears a custom prompt) and review_excluded (true hides the card, false restores it)."""
         query = changes.get('text') or changes.get('caption')
         if isinstance(query,str) and query:
             blocked,_ = books.before_write(v.read(note_id)['course'],grade,query)

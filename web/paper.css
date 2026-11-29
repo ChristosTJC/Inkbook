@@ -2,18 +2,19 @@
 @import url("./vendor/longcang/faces.css");
 :root{--paper-width:182mm;--paper-height:257mm;--paper:#fffaf0;--ink:#233e40;--hand:"LXGW WenKai GB Screen","LXGW WenKai","KaiTi","楷体","STKaiti","Kaiti SC","FangSong","Noto Serif CJK SC",serif;--ui:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif}*{box-sizing:border-box}
 .sheet,.measure-sample{font:400 19px/28px var(--hand);color:var(--ink)}
-.sheet{position:relative;width:var(--paper-width);height:var(--paper-height);background:var(--paper);isolation:isolate;flex-shrink:0;overflow:hidden;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.sheet{position:relative;width:var(--paper-width);height:var(--paper-height);background:var(--paper);isolation:isolate;flex-shrink:0;overflow:hidden;print-color-adjust:exact;-webkit-print-color-adjust:exact;display:grid;grid-template-rows:auto auto minmax(0,1fr);padding:29px 48px 65px 56px}
+.sheet[hidden]{display:none}
 .sheet::before{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(90deg,#b8995312,transparent 12px,transparent 98%,#baaa830a)}
 .paper-meta,.paper-foot{position:absolute;left:57px;right:48px;display:flex;align-items:center;justify-content:space-between;font:11px/18px var(--ui);color:#65776a;letter-spacing:1px}
-.paper-meta{top:29px;border-bottom:1px solid #bfbda5;padding-bottom:8px}.folio-mark{font:14px var(--hand);letter-spacing:2px}
-.paper-title{position:absolute;left:56px;right:48px;top:62px;margin:0;font:600 35px/44px var(--hand);letter-spacing:.5px;color:#25473d;overflow-wrap:anywhere}
+.paper-meta{position:static;gap:12px;border-bottom:1px solid #bfbda5;padding-bottom:8px;overflow-wrap:anywhere}.folio-mark{flex:none;font:14px var(--hand);letter-spacing:2px}
+.paper-title{margin:6px 0 3px;font:600 35px/44px var(--hand);letter-spacing:.5px;color:#25473d;overflow-wrap:anywhere}
 .paper-title:after{content:"";display:block;margin-top:5px;width:46px;height:2px;background:#ab6849;transform:rotate(-1.4deg)}
 .paper-foot{bottom:21px;border-top:1px solid #ccc8b5;padding-top:7px;font-size:10px;letter-spacing:2px}
-.page-flow{position:absolute;top:137px;left:56px;right:48px;bottom:65px;display:flow-root}
+.page-flow{position:relative;display:flow-root;min-height:0;min-width:0}
 .page-flow:before{content:"";position:absolute;inset:0 -9px 0 -20px;pointer-events:none;z-index:-1;background-image:linear-gradient(transparent 27px,#82a4a23d 27px 28px);background-position:0 -4px;background-size:100% 28px}
 .page-flow:after{content:"";position:absolute;top:0;bottom:0;left:-12px;border-left:1px solid #c7807760;pointer-events:none}
 .grid .page-flow:before{background-image:linear-gradient(#94b1a83d 1px,transparent 1px),linear-gradient(90deg,#94b1a83d 1px,transparent 1px);background-size:14px 14px;background-position:0 10px}
-.continuation .paper-title{font-size:23px;top:57px;line-height:32px}.continuation .paper-title:after{display:none}.continuation .page-flow{top:103px}
+.continuation .paper-title{font-size:23px;margin:1px 0 14px;line-height:32px}.continuation .paper-title:after{display:none}
 .unit{position:relative;display:flow-root;overflow-wrap:anywhere}.unit :is(p,blockquote,h1,h2,h3,h4,ul,ol,pre,table,figure){margin:0}.unit :is(p,li,blockquote){line-height:28px}
 .unit :is(h1,h2,h3,h4),.block-label{font:600 21px/28px var(--hand);color:#305b4a}
 .block-label{display:flex;align-items:center;gap:8px;width:fit-content}.block-label:before{content:"";height:2px;background:#a95639;width:13px;transform:rotate(-4deg)}
@@ -26,7 +27,6 @@ figcaption{font-size:16px;line-height:23px;text-align:center;color:#526453;paddi
 .measure-sample{position:absolute;left:-99999px;top:0;width:calc(var(--paper-width) - 104px);visibility:hidden;pointer-events:none}
 .printing{margin:0;background:white}.printing .sheet{margin:0;break-inside:avoid;break-after:page}.printing .sheet:last-child{break-after:auto}
 @page{size:182mm 257mm;margin:0}@media print{body{margin:0}.sheet{box-shadow:none!important}.printing .sheet{height:calc(var(--paper-height) - .2mm)}}
-.sheet:not(.continuation) .page-flow{top:116px}
 .handwritten{--written:"Long Cang",var(--hand);font-family:var(--written);font-size:24px;line-height:28px;color:#273e47}
 .handwritten .paper-title{font-family:var(--written);font-weight:400;font-size:44px;letter-spacing:.3px}
 .handwritten.continuation .paper-title{font-size:30px}

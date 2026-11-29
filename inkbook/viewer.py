@@ -187,10 +187,15 @@ def ensure_viewer(v):
 
 def with_viewer(v, result):
     from .preview import save_preview
+    if result == []:
+        return []
     if os.environ.get("INKBOOK_PREVIEW") == "file":
         return save_preview(v, result)
     try:
         ensure_viewer(v)
         return result
     except (RuntimeError, OSError) as exc:
-        return {**save_preview(v, result), "viewer_message":str(exc)}
+        preview = save_preview(v, result)
+        if isinstance(preview,list):
+            return [{**row, "viewer_message":str(exc)} for row in preview]
+        return {**preview, "viewer_message":str(exc)}

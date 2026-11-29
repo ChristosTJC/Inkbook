@@ -2,11 +2,18 @@
 import html
 import json
 import os
+import re
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from .store import ROOT, atomic, write_lock
 from .subjects import notebook_id
+
+
+SOURCE_TARGET = re.compile(r'/textbooks/(tb-[0-9a-f]{24})/(book\.(?:pdf|epub)|page-[1-9]\d{0,4}\.pdf)\b')
+OLD_EPUB_PAGE = re.compile(
+    r'\[教材依据[^\]\n]*?EPUB 排版位置 ([1-9]\d{0,4})\]\('
+    r'(?:https?://(?:localhost|127\.0\.0\.1)(?::\d+)?)?/textbooks/(tb-[0-9a-f]{24})/book\.epub\)')
 
 
 def relative_url(path, parent):
@@ -16,12 +23,34 @@ def relative_url(path, parent):
         return path.as_uri()
 
 
+def textbook_files(v, note, parent):
+    """Only carry the books cited on these sheets. Relative links travel with the vault."""
+    sources = set()
+    for block in note['blocks']:
+        text = block.get('text') or block.get('caption','')
+        sources.update(SOURCE_TARGET.findall(text))
+        for page, book_id in OLD_EPUB_PAGE.findall(text):
+            sources.add((book_id, f'page-{page}.pdf'))
+    files = {}
+    if sources:
+        from .textbooks import served_file
+        for book_id, name in sources:
+            try:
+                path = served_file(v, book_id, name)
+            except (ValueError, OSError, RuntimeError):
+                continue
+            if path.is_file():
+                files[f'/textbooks/{book_id}/{name}'] = relative_url(path, parent)
+    return files
+
+
 def write_note_preview(v, nid):
     note = v.read(nid)
     target = v.root / "previews" / (nid + ".html")
     assets = relative_url(v.assets, target.parent) + "/"
     web = relative_url(ROOT / "web", target.parent) + "/"
-    payload = json.dumps({"notes":[note],"assetBase":assets},ensure_ascii=False).replace("<","\\u003c")
+    payload = json.dumps({"notes":[note],"assetBase":assets,"textbookFiles":textbook_files(v,note,target.parent)},
+                         ensure_ascii=False).replace("<","\\u003c")
     title = html.escape(note["title"])
     document = (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
                 f'<title>{title} · 页间</title><link rel="stylesheet" href="{web}vendor/katex.min.css">'
@@ -57,17 +86,36 @@ def write_book_preview(v, course, items, *, refresh_notes=False):
     return target
 
 
+def file_receipt(result, target):
+    fragment = urlsplit(result["url"]).fragment
+    base = target.as_uri()
+    local = {**result, "editor_url":result["url"], "preview_file":str(target),
+             "url":base + ("#" + fragment if fragment else "")}
+    if "matches" in result:
+        local["matches"] = [{**m, "editor_url":m["url"], "url":base+"#"+m["block"]}
+                            for m in result["matches"]]
+    return local
+
+
 def save_preview(v, result):
     """Keep a stable file URL for clients which cannot open the local editor."""
     with write_lock(v.root):
+        if isinstance(result,list):
+            receipts = []
+            renderer_updated = Path(__file__).stat().st_mtime_ns
+            for row in result:
+                target = v.root/"previews"/(row["id"]+".html")
+                updated = max(renderer_updated,v.path(row["id"]).stat().st_mtime_ns)
+                if not target.is_file() or target.stat().st_mtime_ns < updated:
+                    target = write_note_preview(v,row["id"])
+                receipts.append(file_receipt(row,target))
+            return receipts
         if "chapters" in result and "count" in result and "course" in result:
             book = v.notebook(result["id"])
             target = write_book_preview(v, book["course"], v.catalog(notebook=book["id"]), refresh_notes=True)
         else:
             target = write_note_preview(v, result.get("note_id") or result["id"])
-    fragment = urlsplit(result["url"]).fragment
-    return {**result, "editor_url":result["url"], "preview_file":str(target),
-            "url":target.as_uri() + ("#" + fragment if fragment else "")}
+    return file_receipt(result,target)
 
 
 def refresh_cached_previews(v, note_id, courses):

@@ -22,11 +22,15 @@ def main():
         commands.add_parser(name,help=desc)
     chat=commands.add_parser("chat",help="用自己的 DeepSeek API Key 开始学习对话")
     chat.add_argument("--model",default=os.getenv("DEEPSEEK_MODEL") or "deepseek-flash",help="DeepSeek API 模型名")
-    connect=commands.add_parser("connect",help="为本机 Codex 的各个项目注册同一个学习笔记本")
-    connect.add_argument("--show",action="store_true",help="仅显示可粘贴的 Codex 用户配置")
+    connect=commands.add_parser("connect",help="连接本机 Codex 或一个课程项目")
+    connect.add_argument("--project",type=Path,help="在指定课程文件夹安装项目指令，允许有本机工具的学习对话调用同一笔记库")
+    connect.add_argument("--course",help="该项目的默认课程名，与 --project 同用")
+    connect.add_argument("--with-mcp",action="store_true",help="项目指令就绪后，同时注册 Codex 用户级 MCP")
+    connect.add_argument("--show",action="store_true",help="只显示将使用的项目指令或 Codex 用户配置")
     call=commands.add_parser("call",help="通过 UTF-8 JSON 调用笔记工具")
     call.add_argument("action",choices=("notebooks new_notebook notebook move_note catalog search read create insert edit arrange paper "
-                                       "diagram image arrow textbooks prepare_textbook import_textbook download_textbook lookup_textbook").split())
+                                       "diagram image arrow textbooks prepare_textbook import_textbook download_textbook lookup_textbook "
+                                       "review_deck review_answer review_mark").split())
     call.add_argument("--file",type=Path,help="含参数的 UTF-8 JSON 文件，默认从标准输入读取")
     call.add_argument("--json",dest="inline",help="直接给出 JSON 参数")
     call.add_argument("--viewer",action="store_true",help="确保返回的预览入口已经启动")
@@ -39,8 +43,18 @@ def main():
     a=p.parse_args()
     v=Vault(a.vault,a.port)
     if a.command=="connect":
-        from inkbook.connect import connect_codex
-        connect_codex(v,show=a.show)
+        from inkbook.connect import connect_codex, connect_project
+        if a.project is not None:
+            connect_project(v,a.project,course=a.course,show=a.show)
+            if a.with_mcp:
+                try:
+                    connect_codex(v,show=a.show)
+                except (OSError, ValueError) as error:
+                    raise ValueError(f"课程项目 {a.project.resolve()} 的 Inkbook 指令已就绪。用户级 MCP 注册失败：{error}") from error
+        elif a.course is not None or a.with_mcp:
+            p.error("connect --course 和 --with-mcp 需要同时指定 --project")
+        else:
+            connect_codex(v,show=a.show)
     elif a.command=="serve":
         with Server(v) as server:
             print(f"页间  http://127.0.0.1:{v.port}/",flush=True)
@@ -74,7 +88,7 @@ def main():
         if not isinstance(args, dict):
             p.error("调用参数必须是 JSON 对象")
         result=dispatch(v,a.action,args,local=True)
-        if a.viewer and isinstance(result, dict) and "url" in result:
+        if a.viewer and (a.action=="search" or isinstance(result, dict) and "url" in result):
             result=with_viewer(v,result)
         print(json.dumps(result,ensure_ascii=False,indent=2))
 
