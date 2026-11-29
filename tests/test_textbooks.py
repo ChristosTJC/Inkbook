@@ -108,6 +108,19 @@ class TextbookTests(unittest.TestCase):
             self.assertEqual(textbooks.prepare(self.v,"自动控制",grade="大三")["book"]["book_id"],acquired["book"]["book_id"])
             self.assertEqual(catalog.call_count,1)
 
+    def test_new_edition_in_same_grade_keeps_old_file_without_misattribution(self):
+        from inkbook.textbook_tools import TextbookSession
+        old = textbooks.install(self.v,'信号',self.pdf,grade='大二',title='Filter Theory',edition='2')['book']
+        newer = make_pdf(self.root/'third.pdf','Third Edition')
+        current = textbooks.install(self.v,'信号',newer,grade='大二',title='Filter Theory',edition='3')['book']
+        session = TextbookSession(self.v)
+        def block(b):
+            return {'key':'cutoff','text':'Frequency response.','textbook_ref':{'book_id':b['book_id'],'page':3}}
+        with self.assertRaisesRegex(ValueError,'版本'):
+            session.cited_blocks('信号','大二',[block(old)])
+        self.assertIn('教材依据',session.cited_blocks('信号','大二',[block(current)])[0]['text'])
+        self.assertTrue(Path(old['original_path']).is_file())
+
     def test_ambiguous_or_unavailable_preserves_notes_and_retries(self):
         originals = [{"title":"Filter Theory","edition":e,"source_url":"https://author.example/"+e,
                       "download_url":"https://author.example/"+e+".pdf"} for e in ("1","2")]

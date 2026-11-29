@@ -7,7 +7,7 @@ class TextbookSession:
         self.vault = vault
         self.web_search = web_search
         self.active = {}
-        self.read_books = set()
+        self.read_pages = {}
 
     def prepare(self, course, grade=None, **identity):
         name = textbooks.course_book(self.vault,course,True)["course"]
@@ -20,7 +20,7 @@ class TextbookSession:
         grade = grade if grade is not None else self.active.get(name)
         result = textbooks.lookup(self.vault,name,query,grade=grade,book_id=book_id,page=page,limit=limit)
         if page is not None and result["results"]:
-            self.read_books.add((name,result["grade"],result["book_id"]))
+            self.read_pages.setdefault((name,result["grade"],result["book_id"]),set()).add(page)
         return result
 
     def before_write(self, course, grade, query, references=False):
@@ -28,9 +28,10 @@ class TextbookSession:
         if ready["status"]!="ready":
             return None,ready["status"]
         m = ready["book"]
-        if query and not references and (m["course"],m["grade"],m["book_id"]) not in self.read_books:
+        if query and not references:
             hits = self.lookup(course,query[:360],m["grade"],m["book_id"],limit=3)
-            if hits["results"]:
+            read = self.read_pages.get((m["course"],m["grade"],m["book_id"]),set())
+            if hits["results"] and not any(hit["page"] in read for hit in hits["results"]):
                 return {**hits,"status":"read_textbook_first",
                         "message":"请先调用 lookup_textbook 读取候选实际页，再按教材用语保存。"}, "ready"
         return None,"ready"
@@ -41,6 +42,9 @@ class TextbookSession:
             item = dict(new) if isinstance(new,dict) else new.model_dump(exclude_none=True)
             ref = item.pop("textbook_ref",None)
             if ref:
+                selected = self.prepare(course,grade)
+                if selected['status']!='ready' or selected['book']['book_id']!=ref['book_id']:
+                    raise ValueError('引用不是当前课程和年级所选的教材版本，请重新核对原书')
                 result = self.lookup(course,book_id=ref["book_id"],page=ref["page"],grade=grade)
                 if not result["results"]:
                     raise ValueError("教材引用与当前课程或年级不匹配")
