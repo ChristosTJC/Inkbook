@@ -6,10 +6,11 @@ import json
 import re
 from pathlib import Path
 
-from .store import atomic, require, write_lock
+from .store import atomic, require, uid, write_lock
 
 
-DEFAULT = {"scale":100, "enabled":True, "font":None, "font_name":"", "samples":None, "characters":""}
+EMPTY_FACE = {"font": None, "font_name": "", "samples": None, "characters": ""}
+DEFAULT = {"scale": 100, "enabled": True, **EMPTY_FACE}
 MAX_FONT = 20 * 1024 * 1024
 FONT_NAME = re.compile(r"[0-9a-f]{64}\.(ttf|otf)")
 
@@ -18,13 +19,83 @@ def stylesheet(v):
     return v.root / "handwriting" / "paper.css"
 
 
+def available_name(base, taken):
+    base = base[:60] or "我的字迹"
+    name = base
+    number = 2
+    while name.casefold() in taken:
+        suffix = f" {number}"
+        name = base[:60-len(suffix)] + suffix
+        number += 1
+    return name
+
+
+def legacy_faces(directory, cfg):
+    active = {"id": "personal", "name": cfg["font_name"][:60] or "我的字迹",
+              **{key: cfg[key] for key in EMPTY_FACE}}
+    faces = [active]
+    taken = {active["name"].casefold()}
+    try:
+        from fontTools.ttLib import TTFont, TTLibError
+    except ImportError:
+        return faces
+    for path in sorted(directory.iterdir()):
+        if not FONT_NAME.fullmatch(path.name) or path.name in (active["font"], active["samples"]):
+            continue
+        # Each crop edit used to leave a cumulative TTF here. List independent imports only.
+        try:
+            with TTFont(path, lazy=True) as font:
+                if font["name"].getDebugName(6) == "InkbookHandSamples-Regular":
+                    continue
+                family = font["name"].getDebugName(1) or "个人字体"
+        except (KeyError, OSError, ValueError, TTLibError):
+            continue
+        name = available_name(family, taken)
+        faces.append({**EMPTY_FACE, "id": "import-" + path.stem[:32], "name": name,
+                      "font": path.name, "font_name": family[:100]})
+        taken.add(name.casefold())
+    return faces
+
+
 def profile(v):
+    cfg = {**DEFAULT, "active_profile": None, "profiles": []}
     try:
         with stylesheet(v).open(encoding="utf-8") as f:
             header = f.readline()
     except FileNotFoundError:
-        return DEFAULT.copy()
-    return {**DEFAULT, **json.loads(header.removeprefix("/*").rstrip().removesuffix("*/"))}
+        return cfg
+    stored = json.loads(header.removeprefix("/*").rstrip().removesuffix("*/"))
+    cfg.update(stored)
+    if "profiles" not in stored and (cfg["samples"] or cfg["font"]):
+        cfg["active_profile"] = "personal"
+        cfg["profiles"] = legacy_faces(stylesheet(v).parent, cfg)
+    # Older clients can still append samples to the active face through the flat settings.
+    for face in cfg["profiles"]:
+        if face["id"] == cfg["active_profile"]:
+            face.update({k: cfg[k] for k in EMPTY_FACE})
+            break
+    return cfg
+
+
+def select_face(cfg, profile_id, profile_name, new_profile, has_content, family):
+    face_id = profile_id or (uid("style") if new_profile else cfg["active_profile"] or "personal")
+    face = next((item for item in cfg["profiles"] if item["id"] == face_id), None)
+    if face is None:
+        require(profile_id is None or new_profile, "找不到这套字迹，请重新打开字迹列表")
+        require(has_content, "请先添加一个字形或导入字体文件，再保存这套字迹")
+    elif new_profile and profile_name is not None:
+        require(profile_name == face["name"], "这套字迹已改名，请重新打开字迹列表")
+    taken = {item["name"].casefold() for item in cfg["profiles"] if item["id"] != face_id}
+    if profile_name is None and face is None:
+        profile_name = available_name(family, taken)
+    if profile_name is not None:
+        require(profile_name.casefold() not in taken, "已有同名字迹，请换个名称")
+    if face is None:
+        face = {"id": face_id, **EMPTY_FACE}
+        cfg["profiles"].append(face)
+    if profile_name is not None:
+        face["name"] = profile_name
+    return face
 
 
 def save_font(directory, data, suffix):
@@ -108,15 +179,24 @@ def photo_samples(photo_path, boxes):
 
 
 def update(v, *, scale=None, enabled=None, font_data=None, font_path=None, crops=None,
-           photo_path=None, boxes=None, local=False):
+           photo_path=None, boxes=None, profile_id=None, profile_name=None, new_profile=False, local=False):
     require(scale is None or type(scale) is int and 70 <= scale <= 120, "字号比例应为 70 到 120 的整数")
     require(enabled is None or type(enabled) is bool, "字迹开关无效")
+    require(type(new_profile) is bool, "新建字迹参数无效")
+    require(profile_id is None or isinstance(profile_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", profile_id),
+            "字迹编号无效")
+    if profile_name is not None:
+        require(isinstance(profile_name, str), "请填写字迹名称")
+        profile_name = profile_name.strip()
+        require(0 < len(profile_name) <= 60 and profile_name.isprintable(), "字迹名称应为 1 到 60 个可显示的字符")
     require(local or font_path is None and photo_path is None, "请在浏览器中选择本地文件")
     require(not (font_data is not None and font_path is not None), "请选择一份字体")
     require((boxes is None) == (photo_path is None), "照片和选区需要一起提供")
-    if all(value is None for value in (scale, enabled, font_data, font_path, crops, photo_path)):
+    if not new_profile and all(value is None for value in (scale, enabled, font_data, font_path, crops,
+                                                            photo_path, profile_id, profile_name)):
         return profile(v)
     data = None
+    family = ""
     if font_path is not None:
         path = Path(font_path)
         require(path.is_file() and path.stat().st_size <= MAX_FONT, "字体文件不存在或超过 20 MiB")
@@ -137,12 +217,25 @@ def update(v, *, scale=None, enabled=None, font_data=None, font_path=None, crops
     with write_lock(v.root):
         cfg = profile(v)
         directory = stylesheet(v).parent
-        if data is not None:
-            cfg.update(font=save_font(directory, data, ext), font_name=family)
-        if samples:
-            from .glyphs import build
-            raw, chars = build(samples, directory / cfg["samples"] if cfg["samples"] else None)
-            cfg.update(samples=save_font(directory, raw, "ttf"), characters=chars)
+        has_content = data is not None or bool(samples)
+        if has_content or profile_id is not None or profile_name is not None or new_profile:
+            face = select_face(cfg, profile_id, profile_name, new_profile, has_content, family)
+            if data is not None:
+                uploaded = save_font(directory, data, ext)
+                # Keep a previously imported typeface selectable even when its slot is reused.
+                if face["font"] and face["font"] != uploaded and not any(
+                    item is not face and item["font"] == face["font"] for item in cfg["profiles"]
+                ):
+                    taken = {item["name"].casefold() for item in cfg["profiles"]}
+                    previous_name = available_name(face["font_name"], taken)
+                    cfg["profiles"].append({**face, "id": uid("style"), "name": previous_name})
+                face.update(font=uploaded, font_name=family)
+            if samples:
+                from .glyphs import build
+                raw, chars = build(samples, directory / face["samples"] if face["samples"] else None)
+                face.update(samples=save_font(directory, raw, "ttf"), characters=chars)
+            cfg.update({k: face[k] for k in EMPTY_FACE})
+            cfg["active_profile"] = face["id"]
         if scale is not None:
             cfg["scale"] = scale
         if enabled is not None:

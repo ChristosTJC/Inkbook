@@ -26,17 +26,20 @@
   <label for="letteringSize">纸面字号 <output id="letteringPercent" for="letteringSize">100%</output></label>
   <input type="range" id="letteringSize" min="70" max="120" step="1" value="100">
   <label class="lettering-check"><input type="checkbox" id="personalEnabled">手写模式优先使用我的字迹</label>
-  <p class="lettering-hint" id="letteringStatus"></p>
+  <label>已保存的字迹<select id="letteringProfiles"></select></label>
+  <label>字迹名称<input id="letteringName" type="text" maxlength="60" placeholder="例如「我的模电笔迹」" autocomplete="off"></label>
+  <p class="lettering-hint" id="letteringStatus" role="status" hidden></p>
   <details id="photoLettering"><summary>从笔记照片采字</summary>
+    <p class="lettering-hint">取一个「电」，就能替换笔记里所有的「电」。未采的字沿用原字体。</p>
     <label>选择清晰的手写照片<input type="file" id="letteringPhoto" accept="image/png,image/jpeg,image/webp"></label>
-    <div id="letteringCropArea" hidden><p class="lettering-hint">在照片上拖框选一个完整的字，输入对应文字后添加。</p>
+    <div id="letteringCropArea" hidden><p class="lettering-hint">每框选一个字，输入对应文字后点「添加这个字」。可以在同一张照片里继续取字。</p>
       <div id="letteringCropStage"><img id="letteringPhotoView" alt="待选字的手写笔记"><span id="letteringRect" hidden></span></div>
       <div class="row"><label>对应的字<input id="letteringChar" type="text" autocomplete="off"></label><button class="plain" id="letteringAdd" type="button">添加这个字</button></div>
     </div><div id="letteringPending" aria-label="待保存的字形"></div>
   </details>
   <details id="fontLettering"><summary>导入已有手写字体</summary><label>TTF 或 OTF，最多 20 MiB<input type="file" id="letteringFont" accept=".ttf,.otf"></label></details>
   <p id="letteringError" role="alert" hidden></p>
-  <div class="dialog-actions"><button type="submit" class="primary" id="letteringSave">应用到笔记本</button></div>
+  <div class="dialog-actions"><button type="submit" class="primary" id="letteringSave">保存并应用</button></div>
 </form></dialog>
 <dialog id="reviewDialog" aria-labelledby="reviewTitle">
   <header class="dialog-title"><h2 id="reviewTitle">课程自测</h2><button type="button" id="closeReview" class="icon" data-icon="close" aria-label="结束自测"></button></header>

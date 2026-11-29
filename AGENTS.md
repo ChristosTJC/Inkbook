@@ -54,7 +54,7 @@
 | move_note | note_id、version、目标 notebook，选填目标 chapter，移动整篇并保留原链接 |
 | arrange | note_id，version，block_id，after |
 | paper | note_id，version，选填 paper（ruled 或 grid）、handwriting（handwritten 或 neat） |
-| lettering | 读取或设置整库纸面字号与个人字迹。scale=88 表示原字号的 88%，enabled 开关已导入的字形。MCP 使用 handwriting_preferences。用户提供照片时，本地可传 photo_path 与 boxes（字符到原图像素矩形 [左,上,右,下] 或多边形点列）；先目视核对字与选区，已有字形会合并。 |
+| lettering | 读取或设置整库纸面字号与个人字迹。scale=88 表示原字号的 88%，enabled 开关已导入的字形。MCP 使用 handwriting_preferences。用户提供照片时，本地可传 photo_path 与 boxes（字符到原图像素矩形 [左,上,右,下] 或多边形点列）；先目视核对字与选区，已有字形会合并到当前字迹。可读取 profiles，传 profile_id 选择已保存的字迹，或用 profile_name 改名。和字形一同传 new_profile=true、profile_name 可新建一套。 |
 | arrow | note_id，version，source，target，选填 label、side；编辑或删除时附 arrow_id，删除传 remove=true |
 
 `python -X utf8 notebook.py call search --file 查询.json` 从磁盘检索；`python -X utf8 notebook.py call insert --file 增补.json --viewer` 还会启动阅读服务，使回执的本地链接可以直接打开。没有改动时，可用 `read --viewer` 启动阅读服务，使用读到的 URL 加上 #块ID。所有操作都基于同一个 notebooks/ 目录；环境变量 INKBOOK_VAULT 可以统一指定其他位置。

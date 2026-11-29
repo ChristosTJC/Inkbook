@@ -426,8 +426,9 @@ click('save',async()=>{try{
 }catch(e){editError(e);}});
 click('move',async()=>{try{await saved(await api('arrange',{note_id:editor.n.id,version:editor.n.version,block_id:editor.id,after:$('after').value||null}));}catch(e){editError(e);}});
 click('remove',async()=>{if(confirm('删除这个内容块？')){try{await saved(await api('arrange',{note_id:editor.n.id,version:editor.n.version,block_id:editor.id,remove:true}));}catch(e){editError(e);}}});
-const openLettering=makeLetteringDialog(api,async()=>{
+const openLettering=makeLetteringDialog(api,async name=>{
   if(current && !$('workbench').hidden)await openNote(current.id,block);
+  toast(name?'已保存并应用「'+name+'」':'字迹设置已保存');
 });
 click('libraryLettering',openLettering);
 for(const field of ['paper','handwriting']){

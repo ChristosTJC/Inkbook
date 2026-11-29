@@ -3,22 +3,50 @@ const assert = require('node:assert/strict');
 
 module.exports = async (page,spec)=>{
   const el=id=>page.locator('#'+id);
+  const open=async()=>{
+    await el('handwriting').selectOption('settings');
+    await el('letteringDialog').waitFor({state:'visible'});
+  };
+  const apply=async()=>{
+    await el('letteringSave').click();
+    await el('letteringDialog').waitFor({state:'hidden'});
+  };
   const size=()=>page.locator('.sheet').first().evaluate(node=>parseFloat(getComputedStyle(node).fontSize));
   assert.equal(await size(),24);
-  await el('handwriting').selectOption('settings');
+  await open();
+  await el('letteringName').fill('课堂字迹');
   await el('photoLettering').locator('summary').click();
   await el('letteringPhoto').setInputFiles(spec.crop);
   await el('letteringCropArea').waitFor({state:'visible'});
+  await el('letteringSave').click();
+  assert((await el('letteringError').innerText()).includes('请框选一个字'));
   const rect=await el('letteringPhotoView').boundingBox();
   await page.mouse.move(rect.x+1,rect.y+1);await page.mouse.down();
   await page.mouse.move(rect.x+rect.width-1,rect.y+rect.height-1);await page.mouse.up();
   await el('letteringChar').fill('V');await el('letteringAdd').click();
   await page.getByRole('button',{name:'移除待保存的「V」'}).waitFor();
-  await el('letteringSize').fill('88');await el('letteringSave').click();
-  await el('letteringDialog').waitFor({state:'hidden'});
+  await el('letteringSize').fill('88');await apply();
   assert(Math.abs(await size()-21.12)<.001);
   await page.reload();
   await page.waitForFunction(()=>window.inkReady);
+  await open();
+  const first=await el('letteringProfiles').inputValue();
+  assert.equal(await el('letteringName').inputValue(),'课堂字迹');
+  assert((await el('letteringStatus').innerText()).includes('1 个字形　V'));
+  await el('letteringName').fill('模电手写');await apply();
+  await open();
+  await el('letteringProfiles').selectOption('');
+  await el('letteringName').fill('整套字体');
+  await el('fontLettering').locator('summary').click();
+  await el('letteringFont').setInputFiles(spec.font);
+  await apply();
+  await open();
+  assert.equal(await el('letteringName').inputValue(),'整套字体');
+  assert((await el('letteringStatus').innerText()).includes('已导入字体'));
+  assert.equal(await el('letteringProfiles').locator('option').count(),3);
+  await el('letteringProfiles').selectOption(first);
+  assert.equal(await el('letteringName').inputValue(),'模电手写');
+  await apply();
   assert(Math.abs(await size()-21.12)<.001);
   assert(await page.locator('.katex .ink-italic').first().evaluate(v=>getComputedStyle(v).fontFamily.includes('Inkbook Samples')));
   const loaded=await page.evaluate(()=>[...document.fonts].some(f=>f.family.includes('Inkbook Samples')&&f.status==='loaded'));
@@ -27,5 +55,6 @@ module.exports = async (page,spec)=>{
   await page.waitForFunction(()=>window.inkReady);
   assert(Math.abs(await size()-21.12)<.001);
   assert(await page.evaluate(()=>[...document.fonts].some(f=>f.family.includes('Inkbook Samples')&&f.status==='loaded')));
-  return {actual_size_px:await size(), photo_crop:true, browser_reload:true, offline_personal_font:true};
+  return {actual_size_px:await size(), photo_crop:true, browser_reload:true, offline_personal_font:true,
+    named_profiles:true, imported_font_switch:true};
 };

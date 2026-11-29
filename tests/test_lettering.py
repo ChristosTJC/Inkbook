@@ -8,7 +8,7 @@ from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw
 
 from inkbook.api import dispatch
-from inkbook.lettering import profile, stylesheet, update
+from inkbook.lettering import DEFAULT, css, profile, save_font, stylesheet, update
 from inkbook.preview import write_note_preview
 from inkbook.store import Vault
 
@@ -58,6 +58,52 @@ class LetteringTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 dispatch(self.v, "lettering", args)
         self.assertEqual(stylesheet(self.v).read_bytes(), saved)
+
+    def test_named_faces_keep_their_own_samples_when_switched_renamed_or_retried(self):
+        raw = base64.b64encode(example_crop()).decode()
+        first = update(self.v, profile_name="课堂手写", crops={"V": raw}, scale=88)["active_profile"]
+        second = {"profile_id": "angles", "new_profile": True, "profile_name": "几何", "crops": {"甲": raw}}
+        update(self.v, **second)
+        retried = update(self.v, **second)
+        self.assertEqual(len(retried["profiles"]), 2)
+        self.assertEqual(retried["characters"], "甲")
+        # A form left open on the first face adds there even after another tab switches.
+        restored = update(Vault(self.v.root), profile_id=first, profile_name="模电手写", crops={"乙": raw})
+        self.assertEqual(restored["characters"], "V乙")
+        self.assertEqual(restored["scale"], 88)
+        self.assertEqual(profile(self.v)["profiles"][0]["name"], "模电手写")
+        saved = stylesheet(self.v).read_bytes()
+        for args in ({"profile_name": "几何"}, {"profile_id": "missing"}, {"new_profile": True, "profile_name": "空白"}):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                update(self.v, **args)
+        self.assertEqual(stylesheet(self.v).read_bytes(), saved)
+        self.assertEqual(update(self.v, profile_id="angles")["characters"], "甲")
+
+    def test_old_styles_recover_current_samples_and_previous_imported_fonts(self):
+        raw = base64.b64encode(example_crop()).decode()
+        first = update(self.v, crops={"V": raw})
+        current = update(self.v, crops={"甲": raw})
+        sheet = stylesheet(self.v)
+        with TTFont(sheet.parent / first["samples"]) as font:
+            names = font["name"]
+            for record in names.names:
+                if record.nameID in (1, 6):
+                    names.setName("Lecture", record.nameID, record.platformID, record.platEncID, record.langID)
+            data = io.BytesIO()
+            font.save(data)
+        imported = save_font(sheet.parent, data.getvalue(), "ttf")
+        sheet.write_bytes(css(self.v, {k: current[k] for k in DEFAULT}))
+        cfg = profile(Vault(self.v.root))
+        self.assertEqual([item["name"] for item in cfg["profiles"]], ["我的字迹", "Lecture"])
+        self.assertEqual(cfg["characters"], "V甲")
+        second = cfg["profiles"][1]["id"]
+        self.assertEqual(update(self.v, profile_id=second)["font"], imported)
+        self.assertEqual(update(self.v, profile_id="personal", profile_name="课堂")["samples"], current["samples"])
+        self.assertEqual(profile(Vault(self.v.root))["profiles"][0]["name"], "课堂")
+        updated = update(self.v, profile_id=second, local=True, font_path=sheet.parent / first["samples"])
+        previous = next(face for face in updated["profiles"] if face["font"] == imported)
+        self.assertNotEqual(previous["id"], second)
+        self.assertEqual(update(self.v, profile_id=previous["id"])["font_name"], "Lecture")
 
     def test_exif_oriented_photo_coordinates_and_counters(self):
         v = self.v
