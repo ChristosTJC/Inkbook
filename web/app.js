@@ -9,7 +9,11 @@ const pathText=n=>[n.course,n.chapter,n.title].join(' / ');
 function toast(s){$('toast').hidden=false;$('toast').textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4500);}
 async function api(name,args={},file=false){
   const r=await fetch('/api/'+name,{method:'POST',headers:{'Content-Type':'application/json','X-Inkbook':'1'},body:JSON.stringify(args)});
-  if(!r.ok){let msg;try{msg=(await r.json()).error;}catch{}const e=new Error(msg||r.statusText);e.status=r.status;throw e;}
+  if(!r.ok){
+    let msg;try{msg=(await r.json()).error;}catch{}
+    if(msg==='未知操作 '+name) msg='笔记服务版本较旧。请用新版 Start.cmd 或 python notebook.py open 重新打开，在新页面继续。';
+    const e=new Error(msg||r.statusText);e.status=r.status;throw e;
+  }
   return file?r.blob():r.json();
 }
 function click(id,fn){$(id).addEventListener('click',e=>{e.preventDefault();Promise.resolve().then(fn).catch(err=>toast(err.message));});}

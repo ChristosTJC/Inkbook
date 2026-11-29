@@ -3,13 +3,15 @@ import json
 import mimetypes
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
 import time
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import build_opener, ProxyHandler
 
@@ -19,6 +21,8 @@ from .lettering import stylesheet
 from .store import ROOT, Conflict, require
 
 WEB = ROOT/"web"
+# Bump when the web UI needs a new backend contract. Older viewers omit this field.
+VIEWER_API_VERSION = 1
 local_http = build_opener(ProxyHandler({}))
 
 
@@ -115,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
         path=urlsplit(self.path).path
         try:
             if path=="/api/status":
-                return self.reply(200,{"name":"inkbook","vault":vault_id(self.server.v)})
+                return self.reply(200,{"name":"inkbook","vault":vault_id(self.server.v),"api_version":VIEWER_API_VERSION})
             if path=="/lettering.css":
                 file = stylesheet(self.server.v)
                 return self.reply(200, file.read_bytes() if file.is_file() else b"", "text/css; charset=utf-8")
@@ -161,32 +165,74 @@ def vault_id(v):
     return hashlib.sha256(os.path.normcase(str(v.root)).encode()).hexdigest()[:20]
 
 
+def _viewer_state(v, port):
+    origin = f"http://127.0.0.1:{port}"
+    try:
+        with local_http.open(origin + "/api/status", timeout=.7) as reply:
+            info = json.load(reply)
+    except HTTPError:
+        return "occupied"
+    except URLError as exc:
+        if isinstance(exc.reason, PermissionError):
+            raise RuntimeError("客户端限制访问本机端口") from exc
+        if isinstance(exc.reason, ConnectionRefusedError):
+            return "free"
+    except (OSError, ValueError, HTTPException):
+        pass
+    else:
+        if not isinstance(info, dict) or info.get("name") != "inkbook" or info.get("vault") != vault_id(v):
+            return "occupied"
+        return "ready" if info.get("api_version") == VIEWER_API_VERSION else "outdated"
+    # On Windows even an unused loopback port can time out before TCP reports refusal.
+    try:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", port))
+    except OSError:
+        return "occupied"
+    return "free"
+
+
+def _start_viewer(v, port):
+    args = [sys.executable, "-X", "utf8", str(ROOT / "notebook.py"), "--vault", str(v.root), "--port", str(port), "serve"]
+    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+    process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **flags)
+    for _ in range(50):
+        time.sleep(.1)
+        state = _viewer_state(v, port)
+        if state != "free":
+            return state
+        if process.poll() is not None:
+            break
+    raise RuntimeError(f'预览服务未能启动。运行 python notebook.py --vault "{v.root}" --port {port} serve 查看原因。')
+
+
 def ensure_viewer(v):
-    origin=f"http://127.0.0.1:{v.port}"
-    def available():
-        try:
-            with local_http.open(origin+"/api/status",timeout=.7) as reply:
-                info=json.load(reply)
-            if info.get("name")!="inkbook" or info.get("vault")!=vault_id(v):
-                raise RuntimeError(f"端口 {v.port} 正在服务其他笔记目录。请另设 INKBOOK_PORT。")
-            return True
-        except URLError as exc:
-            if isinstance(exc.reason, PermissionError):
-                raise RuntimeError("客户端限制访问本机端口") from exc
-            return False
-        except TimeoutError:
-            return False
-    if not available():
-        args=[sys.executable,"-X","utf8",str(ROOT/"notebook.py"),"--vault",str(v.root),"--port",str(v.port),"serve"]
-        flags = {"creationflags":subprocess.CREATE_NO_WINDOW} if os.name=="nt" else {"start_new_session":True}
-        subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
-        for _ in range(50):
-            time.sleep(.1)
-            if available():
-                break
-        else:
-            raise RuntimeError(f"预览服务未能启动。运行 python notebook.py --port {v.port} serve 查看原因。")
-    return origin
+    preferred = v.port
+    require(1 <= preferred <= 65535, "请选择 1 到 65535 之间的本机预览端口")
+    attempts = 8
+    step = 1 if preferred + attempts - 1 <= 65535 else -1
+    for offset in range(attempts):
+        port = preferred + step * offset
+        state = _viewer_state(v, port)
+        if state == "free":
+            state = _start_viewer(v, port)
+        if state == "ready":
+            v.port = port
+            return f"http://127.0.0.1:{port}"
+        if offset == 0 and state == "occupied":
+            raise RuntimeError(f"端口 {port} 已被其他服务或笔记目录占用。请另设 INKBOOK_PORT。")
+        # A resident viewer for this vault can serve today's JS with yesterday's Python.
+        # Leave it running and look for a compatible viewer on a predictable nearby port.
+    raise RuntimeError("旧版笔记服务仍在运行，附近的端口已被占用。请另设 INKBOOK_PORT。")
+
+
+def _update_preview_links(result, previous, origin):
+    rows = result if isinstance(result, list) else [result]
+    for row in rows:
+        for item in [row, *row.get("matches", []), *row.get("course_convention_sources", [])]:
+            url = item.get("url")
+            if isinstance(url, str) and url.startswith(previous + "/"):
+                item["url"] = origin + url[len(previous):]
 
 
 def with_viewer(v, result):
@@ -196,7 +242,10 @@ def with_viewer(v, result):
     if os.environ.get("INKBOOK_PREVIEW") == "file":
         return save_preview(v, result)
     try:
-        ensure_viewer(v)
+        previous = f"http://127.0.0.1:{v.port}"
+        origin = ensure_viewer(v)
+        if origin != previous:
+            _update_preview_links(result, previous, origin)
         return result
     except (RuntimeError, OSError) as exc:
         preview = save_preview(v, result)

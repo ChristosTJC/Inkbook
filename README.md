@@ -32,7 +32,7 @@
 
 ## 打开书架
 
-运行 `python -X utf8 notebook.py open`，Windows 也可以双击 `Start.cmd`。默认阅读地址为 `http://127.0.0.1:8765/`。导出需要 Chromium，可使用已有的 Chrome、Edge 或 Chromium，也可以运行 `python -m playwright install chromium` 安装匹配的浏览器。导出时可用环境变量 `INKBOOK_BROWSER` 指定可执行文件。
+运行 `python -X utf8 notebook.py open`，Windows 也可以双击 `Start.cmd`。默认阅读地址为 `http://127.0.0.1:8765/`。更新后若「自测」或「字迹与字号」显示「未知操作」，请重新运行新版启动器，在新打开的页面继续。启动器会识别旧服务，必要时换一个本机端口打开原笔记库。导出需要 Chromium，可使用已有的 Chrome、Edge 或 Chromium，也可以运行 `python -m playwright install chromium` 安装匹配的浏览器。导出时可用环境变量 `INKBOOK_BROWSER` 指定可执行文件。
 
 想从示例开始，可以在**空笔记目录**运行 `python -X utf8 examples/demo.py notebooks`。模拟电路、概率论各有两篇可编辑笔记，大学物理、复变函数留给你写第一篇。
 
