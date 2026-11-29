@@ -2,6 +2,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -62,6 +63,51 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(403,{"error":"请从本机笔记本打开"})
         return ok
 
+    def textbook_file(self, path):
+        from .textbooks import served_file
+        parts = path.split("/")
+        require(len(parts)==4,"教材地址无效")
+        if parts[3]=='index.html':
+            from .textbook_index import index_html
+            directory = served_file(self.server.v,parts[2],'index.md').parent
+            info = json.loads((directory/'书目信息.json').read_bytes())
+            return self.reply(200,index_html(directory,info),'text/html; charset=utf-8')
+        target = served_file(self.server.v,parts[2],parts[3])
+        mime = {".pdf":"application/pdf",".epub":"application/epub+zip",".md":"text/plain; charset=utf-8"}[target.suffix]
+        size = target.stat().st_size
+        start, end = 0, size-1
+        requested = self.headers.get("Range")
+        if requested:
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)",requested)
+            if m and (m[1] or m[2]):
+                if m[1]:
+                    start = int(m[1])
+                    end = min(end,int(m[2])) if m[2] else end
+                else:
+                    start = max(0,size-int(m[2]))
+            if not m or not (m[1] or m[2]) or not 0 <= start <= end < size:
+                self.send_response(416)
+                self.send_header("Content-Range",f"bytes */{size}")
+                self.end_headers()
+                return
+        self.send_response(206 if requested else 200)
+        self.send_header("Content-Type",mime)
+        self.send_header("Accept-Ranges","bytes")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("Content-Length",str(end-start+1))
+        if requested:
+            self.send_header("Content-Range",f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        with target.open("rb") as f:
+            f.seek(start)
+            remaining=end-start+1
+            while remaining:
+                chunk=f.read(min(256*1024,remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining-=len(chunk)
+
     def do_GET(self):
         if not self.allowed():
             return
@@ -69,6 +115,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path=="/api/status":
                 return self.reply(200,{"name":"inkbook","vault":vault_id(self.server.v)})
+            if path.startswith("/textbooks/"):
+                return self.textbook_file(path)
             if path.startswith("/assets/"):
                 target=self.server.v.asset_path(path[8:])
             else:

@@ -61,6 +61,11 @@ dialog textarea{font:15px/1.6 var(--hand);resize:vertical}dialog input[type=rang
 .book-heading{margin:5px 4px 20px;font:600 27px/1.38 var(--hand);overflow-wrap:anywhere;color:#294c3d}
 #tree summary{overflow-wrap:anywhere}.chapter-count{font:11px var(--ui);color:#6b766a;margin-left:auto}.tree-empty{font-size:12px;color:#697565;margin:8px 6px}.topic{color:inherit;text-decoration:none;overflow-wrap:anywhere}
 .book-actions{padding:0 19px}.book-actions button{font-size:12px;color:#526753;text-decoration:underline;text-underline-offset:3px;padding:9px 2px 13px}
+.book-actions details{margin:4px 0 12px;font-size:13px;color:#405744}
+.book-actions summary{cursor:pointer}
+.textbook-entry{display:grid;gap:4px;margin:8px 0 12px;overflow-wrap:anywhere}
+.textbook-entry a{color:inherit;text-underline-offset:3px}
+.textbook-entry a+a{font-size:12px}
 .dropdown{min-width:205px;max-width:min(320px,90vw)}.dropdown button{overflow-wrap:anywhere;line-height:1.45}.dropdown .export-vault{border-top:1px solid #dbdece;border-radius:0}
 #bookError,#moveNoteError{color:#924935;font-size:13px}input[readonly]{color:#647169!important;background:#eeefe6!important}
 .drawer-backdrop{display:none}

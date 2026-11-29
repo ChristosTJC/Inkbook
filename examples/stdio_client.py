@@ -13,7 +13,8 @@ def client(vault):
     command = [sys.executable, "-X", "utf8", str(entry), "--vault", str(vault.root),
                "--port", str(vault.port), "mcp"]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-                          encoding="utf-8", env={**os.environ, "PYTHONIOENCODING":"utf-8", "INKBOOK_PREVIEW":"file"}) as process:
+                          encoding="utf-8", env={**os.environ, "PYTHONIOENCODING":"utf-8", "INKBOOK_PREVIEW":"file",
+                                                 "INKBOOK_TEXTBOOK_OFFLINE":"1"}) as process:
         serial = 0
 
         def send(payload):

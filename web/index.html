@@ -11,7 +11,7 @@
   <aside class="shelf" id="shelf" aria-label="当前笔记本目录">
     <header class="reader-brand"><a href="/" id="backToBooks" class="back-books"><span data-icon="left"></span>我的书架</a><button id="closeShelf" class="icon mobile" data-icon="close" aria-label="关闭目录"></button></header>
     <div class="shelf-body"><h1 class="book-heading" id="bookHeading"></h1><button class="new-note" id="new"><span data-icon="plus"></span>新建笔记</button><label class="search"><span data-icon="search"></span><input type="search" id="search" aria-label="在本笔记本中搜索笔记与正文" placeholder="在本笔记本中搜索"></label><div class="section-label"><span>章节目录</span><span id="count"></span></div><nav id="tree" aria-label="章节与笔记"></nav></div>
-    <div class="book-actions"><button id="moveNote" type="button" hidden>移动当前笔记…</button></div>
+    <div class="book-actions"><details id="courseTexts" hidden><summary>本课教材</summary><div id="textSources"></div></details><button id="moveNote" type="button" hidden>移动当前笔记…</button></div>
     <footer class="shelf-foot"><i></i>本机笔记本<a class="source-link" href="https://github.com/ChristosTJC/Inkbook" target="_blank" rel="noopener">项目源码</a></footer>
   </aside>
   <button id="drawerBackdrop" class="drawer-backdrop" aria-label="收起目录" tabindex="-1" hidden></button>

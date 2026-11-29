@@ -16,11 +16,35 @@ def notebook_scope(v, notebook=None, course=None):
 
 
 def dispatch(v, name, args, *, local=False):
+    if name in ("textbooks","prepare_textbook","import_textbook","download_textbook","lookup_textbook"):
+        from . import textbooks
+        if name == "textbooks":
+            return textbooks.list_books(v,**args)
+        if name == "lookup_textbook":
+            return textbooks.lookup(v,**args)
+        require(local,"请从本地学习对话或命令行接入教材")
+        if name == "prepare_textbook":
+            return textbooks.prepare(v,**args)
+        if name == "import_textbook":
+            return textbooks.install(v,**args)
+        require("registered" not in args,"请提供出版社、作者或开放馆藏的来源页")
+        return textbooks.download_book(v,**args)
     if name in ("catalog","search") and "course" in args:
         args = dict(args)
         args["notebook"] = notebook_scope(v,args.get("notebook"),args.pop("course"))
     if name == "create" and "course" not in args and args.get("notebook") is not None:
         args = {**args,"course":v.notebook(args["notebook"])["course"]}
+    if local and name in ('create','insert'):
+        from .textbook_tools import TextbookSession
+        course = (args.get('notebook') or args.get('course')) if name=='create' else v.read(args['note_id'])['course']
+        args = dict(args)
+        grade = args.pop('grade',None)
+        session = TextbookSession(v)
+        ready = session.prepare(course,grade)
+        if any('textbook_ref' in b for b in args.get('blocks',[])):
+            args['blocks'] = session.cited_blocks(course,grade,args['blocks'])
+        action = v.create if name=='create' else v.insert
+        return {**action(**args),'textbook_status':ready['status']}
     actions = {"notebooks":v.notebooks,"notebook":v.notebook,"new_notebook":v.create_notebook,"move_note":v.move_note,
                "catalog":v.catalog,"search":v.search,"read":v.context,"create":v.create,
                "insert":v.insert,"edit":v.edit,"arrange":v.arrange,"paper":v.settings,"arrow":v.arrow}

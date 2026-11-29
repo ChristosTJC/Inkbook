@@ -173,6 +173,22 @@ async function prepareBook(book,job){
   $('bookHeading').textContent=book.course;
   if(!current){$('crumb').textContent=book.course;document.title=book.course+' · 页间';}
   setExportOptions();await catalog(job);
+  if(job===loadToken)await loadTextbooks(book,job);
+}
+
+async function loadTextbooks(book,job){
+  const holder=$('textSources'), box=$('courseTexts');
+  box.hidden=true;holder.replaceChildren();
+  const data=await api('textbooks',{course:book.id});
+  if(job!==loadToken||activeBook?.id!==book.id)return;
+  for(const source of data.books){
+    const row=el('div','textbook-entry');
+    const name=el('a','',[source.title,source.edition,source.grade].filter(Boolean).join(' · '));
+    name.href=source.url;name.target='_blank';name.rel='noopener';
+    const index=el('a','','章节索引');index.href='/textbooks/'+source.book_id+'/index.html';
+    index.target='_blank';index.rel='noopener';row.append(name,index);holder.append(row);
+  }
+  box.hidden=!data.books.length;
 }
 function markCurrent(id){
   document.querySelectorAll('.topic').forEach(b=>{

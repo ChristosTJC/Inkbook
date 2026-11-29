@@ -4,6 +4,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .api import dispatch, notebook_scope
 from .store import Vault
+from .textbook_tools import TextbookSession, register_textbooks
+
+
+class TextbookRef(BaseModel):
+    book_id: str = Field(description="Real book ID from lookup_textbook.")
+    page: int = Field(ge=1, description="One-based PDF page or EPUB layout position returned by lookup.")
 
 
 class NewBlock(BaseModel):
@@ -16,12 +22,17 @@ class NewBlock(BaseModel):
     caption: str | None = None
     width: float | None = None
     align: Literal["left","center","right"] | None = None
+    textbook_ref: TextbookRef | None = None
 
 
-def notebook_tools(v: Vault, *, image_importer=None):
+def notebook_tools(v: Vault, *, image_importer=None, textbook_importer=None, web_search=None):
     from .viewer import with_viewer
     app=StdioTools((
         "正常学习时只讨论。收到「记一下」等明确指令，结合当前对话解析指代和范围。"
+        "首次为某科目或新年级记录时先 prepare_textbook，携带用户给出的书名、年级、版次、作者或 ISBN。"
+        "先找已有原书，再主动联网寻找出版社、作者或开放馆藏的全文。遇到书目线索，用客户端网页搜索核对正式页面、版次及下载入口后调用 download_textbook。"
+        "无法区分两个版本时只问一句；找不到可下载原书仍记录讨论，说明教材待核。"
+        "用 lookup_textbook 先按知识点查章，再读实际页，原教材依据用 textbook_ref 引用。AI 的例子、助记或直观解释另标「补充理解」。"
         "一本笔记本对应一个科目。点名了模电、大物等课程或本次对话已明确课程时，用 list_notebooks 核对书目，"
         "把 notebook 编号一并传给 search_notes 和 create_note。只在本科检索，两个同样合理的课程先澄清。"
         "先 search_notes，加入同义词、学科术语和用户点名的位置，必要时 list_notebooks；"
@@ -33,14 +44,22 @@ def notebook_tools(v: Vault, *, image_importer=None):
         "几何角度、积分域、电路连接值得主动配图。用当前客户端的图片导入工具接收用户交付的真实附件。"
         "需要索引、段落补充或从公式指向图时，读取两个块的 ID 后用 link_blocks 画页边长箭头。"
         "成功后报告路径、新内容和工具返回的可点击 url。"))
+    books = TextbookSession(v,web_search)
+    register_textbooks(app,books,textbook_importer)
     def finish(result):
         return with_viewer(v,result)
     @app.register
     def search_notes(query:str, related:list[str]|None=None, limit:int=8,
-                     notebook:str|None=None, course:str|None=None)->dict:
+                     notebook:str|None=None, course:str|None=None, grade:str|None=None, for_recording:bool=False)->dict:
         """Search on-disk notes. Pass notebook or course when the class is known, e.g. 大物.
         A scoped query only returns notes in that course. Use related for alternative terminology."""
-        return {"results":v.search(query,related,limit,notebook=notebook_scope(v,notebook,course))}
+        scope = notebook_scope(v,notebook,course)
+        result = {}
+        if for_recording and scope:
+            ready = books.prepare(scope,grade)
+            result["textbook"] = (books.lookup(scope,query[:360],grade,limit=3)
+                                  if ready["status"]=="ready" else ready)
+        return {**result,"results":v.search(query,related,limit,notebook=scope)}
     @app.register
     def list_notebooks(notebook:str|None=None,course:str|None=None)->dict:
         """List real course notebooks, including empty ones. Pass a course or ID to return its chapters, notes and an openable course link."""
@@ -56,25 +75,39 @@ def notebook_tools(v: Vault, *, image_importer=None):
         """Read the current note and revision. course_convention_sources names the originating notes and chapters, with the current note first. Preserve its notation when textbooks differ."""
         return finish(v.context(note_id))
     @app.register
-    def create_note(chapter:str,title:str,course:str|None=None,blocks:list[NewBlock]|None=None,aliases:list[str]|None=None,conventions:list[str]|None=None,paper:Literal["ruled","grid"]="ruled",notebook:str|None=None)->dict:
+    def create_note(chapter:str,title:str,course:str|None=None,blocks:list[NewBlock]|None=None,aliases:list[str]|None=None,conventions:list[str]|None=None,paper:Literal["ruled","grid"]="ruled",notebook:str|None=None,grade:str|None=None)->dict:
         """Create a topic under the chosen course/chapter only after inspecting candidates. The same path is idempotent."""
         if course is None:
             if notebook is None:
                 raise ValueError("请选择课程笔记本或提供科目")
             course=v.notebook(notebook)["course"]
-        return finish(v.create(course,chapter,title,[b.model_dump(exclude_none=True) for b in blocks or []],
-                               aliases,conventions,paper,notebook=notebook))
+        blocked,status = books.before_write(notebook or course,grade,title,any(b.textbook_ref for b in blocks or []))
+        if blocked:
+            return blocked
+        rendered = books.cited_blocks(notebook or course,grade,blocks or [])
+        return {**finish(v.create(course,chapter,title,rendered,aliases,conventions,paper,notebook=notebook)),
+                "textbook_status":status}
     @app.register
     def move_note(note_id:str,version:str,notebook:str,chapter:str|None=None)->dict:
         """Move a note to an existing course notebook, optionally to another chapter. Keeps block and note links."""
         return finish(v.move_note(note_id,version,notebook,chapter))
     @app.register
-    def insert_blocks(note_id:str,version:str,after:str|None,blocks:list[NewBlock])->dict:
+    def insert_blocks(note_id:str,version:str,after:str|None,blocks:list[NewBlock],grade:str|None=None)->dict:
         """Insert immediately after a real block ID, or at the beginning with null. A repeated key, text or image is retained once."""
-        return finish(v.insert(note_id,version,after,[b.model_dump(exclude_none=True) for b in blocks]))
+        course = v.read(note_id)["course"]
+        query = " ".join((b.label or b.text or "") for b in blocks if b.kind!="image")
+        blocked,status = books.before_write(course,grade,query,any(b.textbook_ref for b in blocks))
+        if blocked:
+            return blocked
+        return {**finish(v.insert(note_id,version,after,books.cited_blocks(course,grade,blocks))),"textbook_status":status}
     @app.register
-    def edit_block(note_id:str,version:str,block_id:str,changes:dict)->dict:
+    def edit_block(note_id:str,version:str,block_id:str,changes:dict,grade:str|None=None)->dict:
         """Patch only named fields. Text accepts text/label. Images accept caption, width (15–100%), align, strokes or label."""
+        query = changes.get('text') or changes.get('caption')
+        if isinstance(query,str) and query:
+            blocked,_ = books.before_write(v.read(note_id)['course'],grade,query)
+            if blocked:
+                return blocked
         return finish(v.edit(note_id,version,block_id,changes))
     @app.register
     def link_blocks(note_id:str,version:str,source:str|None=None,target:str|None=None,label:str="",

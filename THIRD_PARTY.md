@@ -8,6 +8,7 @@
 | Panache 的设计参考 | 研读中英文 README、许可证、`crates/panache-mcp/src/drafts.rs`、MCP 说明、工作簿与电路生成示例。按节带版本写入、底纸与手写预览、按页 PNG 与整稿 PDF 提供了设计参考。 |
 | KaTeX 0.16.9 | 离线排版数学符号、分式、矩阵与向量。JavaScript、CSS 和 WOFF2 数学字体随包提供。 |
 | markdown-it 13.0.2 | 离线解析 Markdown，禁用原始 HTML。 |
+| PyMuPDF / MuPDF，AGPL-3.0 | 通过 Python 依赖安装，用于在本机读取 PDF、EPUB、书签、页标签及扫描页面。Windows 扫描识别调用系统 Windows.Media.Ocr，其他平台可用 Tesseract 语言数据。 |
 | LXGW WenKai GB Screen 1.530 | 霞鹜文楷中文手写字形。保留原发布的 48 个覆盖 GB2312 的 WOFF2 分片与版权声明，缺字由系统中文字体接续。 |
 | Long Cang / 陈小敏，SIL OFL 1.1 | 正文手写字迹取自书法家手稿字形。随包保留 Fontsource 发布的 WOFF2 分片和原字体许可，见 licenses/LongCang-OFL.txt。 |
 | Python MCP SDK、Playwright | 安装时由 pip 提供，分别用于标准 stdio 协议及浏览器导出。 |

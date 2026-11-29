@@ -25,7 +25,8 @@ def main():
     connect=commands.add_parser("connect",help="为本机 Codex 的各个项目注册同一个学习笔记本")
     connect.add_argument("--show",action="store_true",help="仅显示可粘贴的 Codex 用户配置")
     call=commands.add_parser("call",help="通过 UTF-8 JSON 调用笔记工具")
-    call.add_argument("action",choices="notebooks new_notebook notebook move_note catalog search read create insert edit arrange paper diagram image arrow".split())
+    call.add_argument("action",choices=("notebooks new_notebook notebook move_note catalog search read create insert edit arrange paper "
+                                       "diagram image arrow textbooks prepare_textbook import_textbook download_textbook lookup_textbook").split())
     call.add_argument("--file",type=Path,help="含参数的 UTF-8 JSON 文件，默认从标准输入读取")
     call.add_argument("--json",dest="inline",help="直接给出 JSON 参数")
     call.add_argument("--viewer",action="store_true",help="确保返回的预览入口已经启动")

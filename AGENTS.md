@@ -10,12 +10,23 @@
 6. 用户需要索引、补充连线或“画一支长箭头”时，先读取笔记中两个实际内容块的 ID，调用 link_blocks（CLI 使用 arrow）。标签用“见图”“看波形”等短词。两个端点可跨页，分页器会自动写出对应页码。图上局部圈画继续使用图的 strokes。
 7. 插入时传刚读到的版本和紧邻的块 ID。只有课程或章节匹配时，沿用已有课程与章节名创建小节。收到版本冲突时重读、核对后重试。成功以工具回执为准，简短报告具体位置、增加了什么以及可直接点击的 URL。重复时返回原来的块，不再次写入。
 
+## 新学期与教材
+
+第一次给新科目或新年级记录时，先调用 `prepare_textbook`，带上学生已透露的科目、年级、书名、版次、作者或 ISBN。也可在已确定课程的 `search_notes` 传 `for_recording=true` 和 `grade`。查现存课本、科目目录，再找线上全文。看到书目候选后用当前客户端的网页检索核对出版社、作者或开放馆藏的真实下载页，调用 `download_textbook` 保存原书。不同版本无法区分时简短问一句。只有试读或找不到书时继续完成本次记录，注明教材待核。重新寻找时给 `prepare_textbook` 传 `refresh=true`。
+
+教材就绪后用 `lookup_textbook` 搜关键术语，再传返回的 `book_id`、实际 `page` 和同一年级读取原页。把核对过的原书用 `textbook_ref: {book_id, page}` 附在对应内容块；自拟例子、助记和推论单列「补充理解」。OCR 可能弄错符号，复杂公式要核对原页。逐字记原话的要求优先，只在独立旁注中标来源。校内平台只有在线阅读时可接收学生自有的 PDF/EPUB。
+
 ## 当前客户端没有注册 MCP 时
 
 有本机命令执行权限的 Codex 学习对话可以直接使用 `notebook.py`。无需另外开聊天界面。用 Python subprocess 或 UTF-8 JSON 参数文件传入内容（Windows 不要让旧版 PowerShell 把中文管道转成问号）。以下操作名与 `notebook.py call --help` 一致：
 
 | 操作 | JSON 参数 |
 | --- | --- |
+| prepare_textbook | course，选填 grade、title、edition、author、isbn、refresh |
+| textbooks | course，列出本科所有年级的书和索引路径 |
+| import_textbook | course、path，选填 grade、title、edition、author、isbn、full_ocr |
+| download_textbook | course、title、source_url，选填已核对的 download_url、grade、edition、author、isbn |
+| lookup_textbook | course 与 query 或 page，选填 grade、book_id、limit |
 | notebooks | {}，列出课程本、章数和篇数 |
 | new_notebook | course，选填 aliases 字符串数组，可先建空本 |
 | notebook | ref，传课程本 ID、名称或简称 |

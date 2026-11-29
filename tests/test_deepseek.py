@@ -99,7 +99,7 @@ class DeepSeekTests(unittest.TestCase):
             lines = ["为什么高频输出变小？", "把刚才那个原因记一下，顺手画个图",
                      "这段也记一下", "/new", f'/attach "{screenshot}"', "把示波器截图贴到低通解释下面", "/quit"]
             terminal = io.StringIO()
-            with patch.dict(os.environ, {"DEEPSEEK_API_KEY":"example-key", "INKBOOK_PREVIEW":"file"}), \
+            with patch.dict(os.environ, {"DEEPSEEK_API_KEY":"example-key", "INKBOOK_PREVIEW":"file", "INKBOOK_TEXTBOOK_OFFLINE":"1"}), \
                     patch.object(sys, "argv", ["notebook.py","--vault",tmp,"chat","--model","deepseek-flash"]), \
                     patch.object(sys, "stdin", io.StringIO("\n".join(lines) + "\n")), \
                     patch("inkbook.deepseek.urlopen", side_effect=peer), redirect_stdout(terminal):
