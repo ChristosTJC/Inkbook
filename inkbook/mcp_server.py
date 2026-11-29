@@ -135,14 +135,17 @@ def notebook_tools(v: Vault, *, image_importer=None, textbook_importer=None, web
         return finish(v.edit(note_id,version,block_id,changes))
     @app.register
     def handwriting_preferences(scale:int|None=None, enabled:bool|None=None,
-                                profile_id:str|None=None, profile_name:str|None=None)->dict:
-        """List saved handwriting and the active profile. Set the vault's type size (e.g. 88 for 88%),
-        toggle personal glyphs, select a saved profile by ID, or rename it with profile_name."""
+                                profile_id:str|None=None, profile_name:str|None=None, source_changes:dict|None=None)->dict:
+        """List saved handwriting, set size, select or rename a profile. To remove or restore a source, pass
+        its profile_id and source_changes, e.g. {"font":{"remove":<current font ID>}}. Use the returned
+        font or samples ID for removal, or the corresponding removed_sources ID for restoration."""
         from .lettering import update
-        cfg=update(v,scale=scale,enabled=enabled,profile_id=profile_id,profile_name=profile_name)
+        cfg=update(v,scale=scale,enabled=enabled,profile_id=profile_id,profile_name=profile_name,source_changes=source_changes)
         return {"scale":cfg["scale"],"enabled":cfg["enabled"],"sample_count":len(cfg["characters"]),
                 "has_imported_font":bool(cfg["font"]),"active_profile":cfg["active_profile"],
-                "profiles":[{"id":item["id"],"name":item["name"]} for item in cfg["profiles"]]}
+                "profiles":[{"id":item["id"],"name":item["name"],"font":item["font"],"samples":item["samples"],
+                             "removed_sources":{key:source[key] for key,source in item.get("removed_sources",{}).items()}}
+                            for item in cfg["profiles"]]}
     @app.register
     def link_blocks(note_id:str,version:str,source:str|None=None,target:str|None=None,label:str="",
                     side:Literal["left","right"]="right",arrow_id:str|None=None,remove:bool=False)->dict:

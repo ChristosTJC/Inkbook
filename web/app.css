@@ -114,6 +114,8 @@ dialog textarea{font:15px/1.6 var(--hand);resize:vertical}dialog input[type=rang
 #letteringDialog details{border-top:1px solid #d6dccd;padding:12px 0}
 #letteringDialog summary{cursor:pointer;color:#365643}
 .lettering-hint{color:#586853;font-size:13px;line-height:1.6}
+.lettering-sources{display:flex;flex-wrap:wrap;gap:6px}
+.lettering-sources .plain{max-width:100%;overflow-wrap:anywhere;margin-bottom:8px}
 #letteringStatus{overflow-wrap:anywhere;max-height:6em;overflow:auto}
 #letteringCropStage{position:relative;width:fit-content;max-width:100%;touch-action:none;cursor:crosshair;user-select:none}
 #letteringPhotoView{display:block;max-width:100%;max-height:40vh;pointer-events:none}

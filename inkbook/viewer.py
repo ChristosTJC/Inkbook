@@ -22,7 +22,7 @@ from .store import ROOT, Conflict, require
 
 WEB = ROOT/"web"
 # Bump when the web UI needs a new backend contract. Older viewers omit this field.
-VIEWER_API_VERSION = 2
+VIEWER_API_VERSION = 3
 local_http = build_opener(ProxyHandler({}))
 
 

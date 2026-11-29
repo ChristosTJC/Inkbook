@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw
 from inkbook.api import dispatch
 from inkbook.lettering import DEFAULT, css, profile, save_font, stylesheet, update
 from inkbook.preview import write_note_preview
-from inkbook.store import Vault
+from inkbook.store import Conflict, Vault
 
 
 def example_crop():
@@ -58,6 +58,60 @@ class LetteringTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 dispatch(self.v, "lettering", args)
         self.assertEqual(stylesheet(self.v).read_bytes(), saved)
+
+    def test_preexisting_font_and_samples_can_be_removed_and_restored_separately(self):
+        raw = base64.b64encode(example_crop()).decode()
+        chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ甲"
+        cfg = update(self.v, crops=dict.fromkeys(chars, raw), scale=88)
+        sheet = stylesheet(self.v)
+        # The same immutable file also serves as an imported font in another profile.
+        shared = sheet.parent / cfg["samples"]
+        other = update(self.v, new_profile=True, profile_name="其他课", local=True, font_path=shared)
+        cfg = update(self.v, profile_id=cfg["active_profile"], local=True, font_path=shared)
+        other_id = other["active_profile"]
+        face_id = cfg["active_profile"]
+        font, samples = cfg["font"], cfg["samples"]
+
+        def change(**actions):
+            return update(Vault(self.v.root), profile_id=face_id, source_changes=actions)
+
+        change(samples={"remove": samples})
+        cfg = change(samples={"remove": samples})
+        self.assertIsNone(cfg["samples"])
+        self.assertEqual((cfg["font"], cfg["characters"], cfg["scale"]), (font, "", 88))
+        self.assertNotIn(b'font-family:"Inkbook Samples"', sheet.read_bytes())
+        self.assertIn(b'font-family:"Inkbook Personal"', sheet.read_bytes())
+        cfg = change(font={"remove": font}, samples={"restore": samples})
+        self.assertEqual((cfg["font"], cfg["characters"]), (None, chars))
+        change(samples={"remove": samples})
+        self.assertNotIn(b"@font-face", sheet.read_bytes())
+        cfg = change(font={"restore": font}, samples={"restore": samples})
+        self.assertEqual(cfg["profiles"][0]["removed_sources"], {})
+        self.assertEqual(change(font={"restore": font})["characters"], chars)
+        self.assertEqual(update(self.v, profile_id=other_id)["font"], font)
+
+        # Start from a pre-profiles stylesheet as well, as on older Windows installations.
+        sheet.write_bytes(css(self.v, {k: cfg[k] for k in DEFAULT}))
+        legacy = profile(self.v)
+        self.assertEqual(legacy["active_profile"], face_id)
+        self.assertEqual(change(font={"remove": font})["characters"], chars)
+        self.assertEqual(change(font={"restore": font})["font"], font)
+
+    def test_stale_source_removal_is_atomic_and_cannot_restore_an_unrelated_font(self):
+        raw = base64.b64encode(example_crop()).decode()
+        first = update(self.v, crops={"V": raw})
+        old = first["samples"]
+        face_id = first["active_profile"]
+        sheet = stylesheet(self.v)
+        current = update(self.v, crops={"甲": raw}, local=True, font_path=sheet.parent / old)
+        keep = sheet.read_bytes()
+        with self.assertRaises(Conflict):
+            update(self.v, profile_id=face_id, source_changes={"font":{"remove":old}, "samples":{"remove":old}})
+        self.assertEqual(sheet.read_bytes(), keep)
+        update(self.v, profile_id=face_id, source_changes={"font":{"remove":old}})
+        with self.assertRaises(Conflict):
+            update(self.v, profile_id=face_id, source_changes={"font":{"restore":current["samples"]}})
+        self.assertIsNone(profile(self.v)["font"])
 
     def test_named_faces_keep_their_own_samples_when_switched_renamed_or_retried(self):
         raw = base64.b64encode(example_crop()).decode()

@@ -6,13 +6,14 @@ import json
 import re
 from pathlib import Path
 
-from .store import atomic, require, uid, write_lock
+from .store import Conflict, atomic, require, uid, write_lock
 
 
 EMPTY_FACE = {"font": None, "font_name": "", "samples": None, "characters": ""}
 DEFAULT = {"scale": 100, "enabled": True, **EMPTY_FACE}
 MAX_FONT = 20 * 1024 * 1024
 FONT_NAME = re.compile(r"[0-9a-f]{64}\.(ttf|otf)")
+SOURCE_DETAILS = {"font": "font_name", "samples": "characters"}
 
 
 def stylesheet(v):
@@ -98,6 +99,33 @@ def select_face(cfg, profile_id, profile_name, new_profile, has_content, family)
     return face
 
 
+def change_sources(face, changes, directory):
+    removed = face.setdefault("removed_sources", {})
+    for key, command in changes.items():
+        require(key in SOURCE_DETAILS and isinstance(command, dict) and len(command) == 1,
+                "请选择要移除或恢复的字体或采字")
+        action, expected = next(iter(command.items()))
+        require(action in ("remove", "restore") and isinstance(expected, str) and FONT_NAME.fullmatch(expected),
+                "请先读取这套字迹的当前记录")
+        detail = SOURCE_DETAILS[key]
+        current = face[key]
+        backup = removed.get(key, {})
+        if action == "remove":
+            if current is None and backup.get(key) == expected:
+                continue
+            if current != expected:
+                raise Conflict("这套字迹已更改，请重新打开面板再移除")
+            removed[key] = {key: current, detail: face[detail]}
+            face.update({key: None, detail: ""})
+        else:
+            if current == expected:
+                continue
+            if current is not None or backup.get(key) != expected:
+                raise Conflict("这套字迹已更改，请重新打开面板再恢复")
+            require((directory / expected).is_file(), "笔记库中找不到原字迹文件，请重新导入")
+            face.update(removed.pop(key))
+
+
 def save_font(directory, data, suffix):
     name = hashlib.sha256(data).hexdigest() + "." + suffix
     if not (directory / name).exists():
@@ -179,7 +207,8 @@ def photo_samples(photo_path, boxes):
 
 
 def update(v, *, scale=None, enabled=None, font_data=None, font_path=None, crops=None,
-           photo_path=None, boxes=None, profile_id=None, profile_name=None, new_profile=False, local=False):
+           photo_path=None, boxes=None, profile_id=None, profile_name=None, new_profile=False,
+           source_changes=None, local=False):
     require(scale is None or type(scale) is int and 70 <= scale <= 120, "字号比例应为 70 到 120 的整数")
     require(enabled is None or type(enabled) is bool, "字迹开关无效")
     require(type(new_profile) is bool, "新建字迹参数无效")
@@ -192,9 +221,16 @@ def update(v, *, scale=None, enabled=None, font_data=None, font_path=None, crops
     require(local or font_path is None and photo_path is None, "请在浏览器中选择本地文件")
     require(not (font_data is not None and font_path is not None), "请选择一份字体")
     require((boxes is None) == (photo_path is None), "照片和选区需要一起提供")
+    if source_changes is not None:
+        require(isinstance(source_changes, dict) and source_changes and profile_id and not new_profile,
+                "请指定要修改的已保存字迹")
+        require("font" not in source_changes or (font_data is None and font_path is None),
+                "已选择新字体，保存即可替换当前字体")
+        require("samples" not in source_changes or (crops is None and photo_path is None),
+                "请分别保存采字和移除或恢复操作")
     if not new_profile and all(value is None for value in (scale, enabled, font_data, font_path, crops,
                                                             photo_path, profile_id, profile_name)):
-        return profile(v)
+        return {**profile(v), "can_remove_sources": True}
     data = None
     family = ""
     if font_path is not None:
@@ -220,6 +256,8 @@ def update(v, *, scale=None, enabled=None, font_data=None, font_path=None, crops
         has_content = data is not None or bool(samples)
         if has_content or profile_id is not None or profile_name is not None or new_profile:
             face = select_face(cfg, profile_id, profile_name, new_profile, has_content, family)
+            if source_changes:
+                change_sources(face, source_changes, directory)
             if data is not None:
                 uploaded = save_font(directory, data, ext)
                 # Keep a previously imported typeface selectable even when its slot is reused.
@@ -228,7 +266,7 @@ def update(v, *, scale=None, enabled=None, font_data=None, font_path=None, crops
                 ):
                     taken = {item["name"].casefold() for item in cfg["profiles"]}
                     previous_name = available_name(face["font_name"], taken)
-                    cfg["profiles"].append({**face, "id": uid("style"), "name": previous_name})
+                    cfg["profiles"].append({**{k: face[k] for k in EMPTY_FACE}, "id": uid("style"), "name": previous_name})
                 face.update(font=uploaded, font_name=family)
             if samples:
                 from .glyphs import build
@@ -246,4 +284,4 @@ def update(v, *, scale=None, enabled=None, font_data=None, font_path=None, crops
         for page in (v.root / "previews").glob("n-*.html"):
             if v.path(page.stem).is_file() and 'id="inkbook-lettering"' not in page.read_text(encoding="utf-8"):
                 write_note_preview(v, page.stem)
-    return cfg
+    return {**cfg, "can_remove_sources": True}

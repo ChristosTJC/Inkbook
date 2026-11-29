@@ -7,6 +7,7 @@ function makeLetteringDialog(request, applied) {
   const styles=get('letteringProfiles'), nameInput=get('letteringName');
   let original, photoUrl=null, start=null, box=null;
   let selected, draftId;
+  let sourceChanges={};
   const crops=new Map();
 
   function error(message) {
@@ -14,21 +15,51 @@ function makeLetteringDialog(request, applied) {
     node.textContent=message;node.hidden=!message;
     if (message && dialog.open) node.scrollIntoView({block:'nearest'});
   }
+  const sourceButtons={samples:get('letteringSamplesAction'),font:get('letteringFontAction')};
+  function showSources() {
+    get('letteringFont').disabled=!!sourceChanges.font;
+    get('letteringPhoto').disabled=!!sourceChanges.samples;
+    const status=[];
+    for (const [key,button] of Object.entries(sourceButtons)) {
+      const active=!!selected?.[key];
+      const source=active?selected:selected?.removed_sources?.[key];
+      button.hidden=!source;
+      if (!source) continue;
+      const chars=Array.from(source.characters||'');
+      const label=key==='font'?'字体「'+source.font_name+'」':' '+chars.length+' 个采字';
+      const action=active?'移除':'恢复';
+      const pending=!!sourceChanges[key];
+      button.textContent=(pending?'取消':'')+action+label;
+      button.disabled=key==='font'?!!get('letteringFont').files.length:!!(crops.size || photoUrl);
+      if (pending) status.push('保存后'+action+label);
+      else if (!active) status.push('已移除'+label);
+      else if (key==='samples') status.push('已保存 '+chars.length+' 个字形　'+chars.join(' '));
+      else status.push('已导入'+label);
+    }
+    get('letteringStatus').textContent=status.join('。');
+    get('letteringStatus').hidden=!status.length;
+  }
+  for (const [key,button] of Object.entries(sourceButtons)) {
+    button.onclick=()=>{
+      if (!original.can_remove_sources) {
+        error('请重新运行新版 Start.cmd，再在新页面管理已导入的字迹。');return;
+      }
+      if (sourceChanges[key]) delete sourceChanges[key];
+      else if (selected[key]) sourceChanges[key]={remove:selected[key]};
+      else sourceChanges[key]={restore:selected.removed_sources[key][key]};
+      showSources();error('');
+    };
+  }
   function showProfile(id) {
     selected=original.profiles.find(item=>item.id===id);
     if (!selected) draftId=crypto.randomUUID();
     styles.value=selected?.id||'';
     nameInput.value=selected?.name||'';
-    const chars=Array.from(selected?.characters||'');
-    const status=[];
-    if (chars.length) status.push('已保存 '+chars.length+' 个字形　'+chars.join(' '));
-    if (selected?.font_name) status.push('已导入字体「'+selected.font_name+'」');
-    get('letteringStatus').textContent=status.join('。');
-    get('letteringStatus').hidden=!status.length;
+    sourceChanges={};showSources();
   }
   styles.onchange=()=>{
     if (crops.size || photoUrl || get('letteringFont').files.length ||
-        nameInput.value.trim()!==(selected?.name||'')) {
+        Object.keys(sourceChanges).length || nameInput.value.trim()!==(selected?.name||'')) {
       styles.value=selected?.id||'';
       error('当前字迹有待保存的修改。请先保存，或关闭面板放弃修改。');
       return;
@@ -49,6 +80,7 @@ function makeLetteringDialog(request, applied) {
       button.append(preview, char+' ×');button.onclick=()=>{crops.delete(char);showCrops();};
       list.append(button);
     }
+    showSources();
   }
   function releasePhoto() {
     if (photoUrl) URL.revokeObjectURL(photoUrl);
@@ -59,11 +91,11 @@ function makeLetteringDialog(request, applied) {
   get('letteringClose').onclick=()=>dialog.close();
   get('letteringSize').oninput=()=>{get('letteringPercent').value=get('letteringSize').value+'%';};
   get('letteringPhoto').onchange=async event=>{
-    releasePhoto();error('');
+    releasePhoto();showSources();error('');
     const file=event.target.files[0];
     if (!file) return;
     try {
-      photoUrl=URL.createObjectURL(file);image.src=photoUrl;
+      photoUrl=URL.createObjectURL(file);showSources();image.src=photoUrl;
       await image.decode();
       get('letteringCropArea').hidden=false;
     } catch {error('无法打开照片，请选择 PNG、JPEG 或 WebP 图片。');}
@@ -104,7 +136,10 @@ function makeLetteringDialog(request, applied) {
   get('letteringChar').onkeydown=e=>{
     if(e.key==='Enter' && !e.isComposing){e.preventDefault();get('letteringAdd').click();}
   };
-  get('letteringFont').onchange=()=>{if(get('letteringFont').files.length)get('personalEnabled').checked=true;};
+  get('letteringFont').onchange=()=>{
+    if(get('letteringFont').files.length)get('personalEnabled').checked=true;
+    showSources();
+  };
   form.onsubmit=async event=>{
     event.preventDefault();
     if(save.disabled)return;
@@ -124,7 +159,8 @@ function makeLetteringDialog(request, applied) {
       const args={};
       if(scale!==original.scale)args.scale=scale;
       if(enabled!==original.enabled)args.enabled=enabled;
-      if(selected && (selected.id!==original.active_profile || hasNewContent || name!==selected.name)){
+      if(Object.keys(sourceChanges).length)args.source_changes=sourceChanges;
+      if(selected && (selected.id!==original.active_profile || hasNewContent || name!==selected.name || args.source_changes)){
         args.profile_id=selected.id;
         if(name!==selected.name)args.profile_name=name;
       }else if(!selected && hasNewContent){
@@ -139,7 +175,8 @@ function makeLetteringDialog(request, applied) {
       if(Object.keys(args).length){
         const saved=await request('lettering',args);
         await Book.loadLettering('/lettering.css?v='+Date.now());
-        await applied(saved.profiles.find(item=>item.id===saved.active_profile)?.name);
+        const active=saved.profiles.find(item=>item.id===saved.active_profile);
+        await applied(active?.font||active?.samples?active.name:undefined);
       }
       dialog.close();
     } catch(e){error(e.message);} finally{form.inert=false;save.disabled=false;}
@@ -148,7 +185,7 @@ function makeLetteringDialog(request, applied) {
     original=await request('lettering');
     if(!Array.isArray(original.profiles))throw new Error('字迹列表需要新版笔记服务。请重新运行新版 Start.cmd，在新打开的页面继续。');
     form.reset();releasePhoto();crops.clear();showCrops();error('');
-    styles.replaceChildren(...original.profiles.map(item=>new Option(item.name,item.id)),
+    styles.replaceChildren(...original.profiles.map(item=>new Option(item.name+(item.font||item.samples?'':'（已移除）'),item.id)),
       new Option(original.profiles.length?'＋ 新建字迹':'新建字迹（还没有已保存的字迹）',''));
     showProfile(original.active_profile);
     get('letteringSize').value=original.scale;get('letteringPercent').value=original.scale+'%';

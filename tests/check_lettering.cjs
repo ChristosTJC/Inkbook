@@ -47,6 +47,25 @@ module.exports = async (page,spec)=>{
   await el('letteringProfiles').selectOption(first);
   assert.equal(await el('letteringName').inputValue(),'模电手写');
   await apply();
+  await open();
+  await el('fontLettering').locator('summary').click();
+  await el('letteringFont').setInputFiles(spec.font);
+  await apply();
+  await open();
+  await el('letteringSamplesAction').click();
+  assert((await el('letteringStatus').innerText()).includes('保存后移除 1 个采字'));
+  await el('letteringClose').click();
+  await open();
+  assert.equal(await el('letteringSamplesAction').innerText(),'移除 1 个采字');
+  await el('letteringSamplesAction').click();await apply();
+  await page.reload();await page.waitForFunction(()=>window.inkReady);await open();
+  assert.equal(await el('letteringSamplesAction').innerText(),'恢复 1 个采字');
+  assert((await el('letteringFontAction').innerText()).startsWith('移除字体'));
+  await el('letteringSamplesAction').click();await el('letteringFontAction').click();await apply();
+  await open();
+  assert.equal(await el('letteringSamplesAction').innerText(),'移除 1 个采字');
+  assert((await el('letteringFontAction').innerText()).startsWith('恢复字体'));
+  await el('letteringFontAction').click();await apply();
   assert(Math.abs(await size()-21.12)<.001);
   assert(await page.locator('.katex .ink-italic').first().evaluate(v=>getComputedStyle(v).fontFamily.includes('Inkbook Samples')));
   const loaded=await page.evaluate(()=>[...document.fonts].some(f=>f.family.includes('Inkbook Samples')&&f.status==='loaded'));
@@ -56,5 +75,5 @@ module.exports = async (page,spec)=>{
   assert(Math.abs(await size()-21.12)<.001);
   assert(await page.evaluate(()=>[...document.fonts].some(f=>f.family.includes('Inkbook Samples')&&f.status==='loaded')));
   return {actual_size_px:await size(), photo_crop:true, browser_reload:true, offline_personal_font:true,
-    named_profiles:true, imported_font_switch:true};
+    named_profiles:true, imported_font_switch:true, independent_removal_and_recovery:true};
 };
