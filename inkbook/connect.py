@@ -1,4 +1,4 @@
-"""Connect a learning project or the user's Codex MCP configuration to one vault."""
+"""Connect a learning project or an agent's MCP settings to one vault."""
 import codecs
 import hashlib
 import json
@@ -77,6 +77,36 @@ def merged_guidance(original, block):
     return bom + updated.encode("utf-8")
 
 
+def update_settings_file(path, merge):
+    """Keep unrelated bytes, file mode and concurrent Inkbook registrations intact."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha256(os.path.normcase(str(path.parent.resolve())).encode()).hexdigest()[:20]
+    with write_lock(Path(tempfile.gettempdir()) / ("inkbook-link-" + key)):
+        if path.is_symlink():
+            raise ValueError(f"{path} 是符号链接，可用 --show 预览后手动合并。")
+        exists = path.exists()
+        original = path.read_bytes() if exists else b""
+        updated = merge(original)
+        if updated != original:
+            temp = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".inkbook-link-", delete=False)
+            tmp = Path(temp.name)
+            try:
+                with temp:
+                    temp.write(updated)
+                    temp.flush()
+                    os.fsync(temp.fileno())
+                if exists:
+                    tmp.chmod(stat.S_IMODE(path.stat().st_mode))
+                if path.exists() != exists or (exists and path.read_bytes() != original):
+                    raise ValueError(f"{path} 刚被其他程序修改，请重新运行接入命令")
+                os.replace(tmp, path)
+            finally:
+                tmp.unlink(missing_ok=True)
+        if path.read_bytes() != updated:
+            raise ValueError(f"{path} 在核对时已变化，请重新读取并检查")
+    return "already_connected" if updated == original else "connected"
+
+
 def connect_project(vault, project, *, course=None, show=False):
     project = Path(project).expanduser().resolve()
     if not project.is_dir():
@@ -87,32 +117,7 @@ def connect_project(vault, project, *, course=None, show=False):
     if show:
         print(block)
         return
-    if path.resolve().parent != project or path.is_symlink():
-        raise ValueError("当前项目指令是指向另一位置的链接。可用 --show 查看本项目要添加的指令。")
-    # Serialize two installations targeting the same project, even from different vaults.
-    key = hashlib.sha256(os.path.normcase(str(project)).encode()).hexdigest()[:20]
-    with write_lock(Path(tempfile.gettempdir()) / ("inkbook-link-" + key)):
-        exists = path.exists()
-        original = path.read_bytes() if exists else b""
-        updated = merged_guidance(original, block)
-        status = "already_connected" if updated == original else "connected"
-        if updated != original:
-            temp = tempfile.NamedTemporaryFile(dir=project, prefix=".inkbook-link-", delete=False)
-            tmp = Path(temp.name)
-            try:
-                with temp:
-                    temp.write(updated)
-                    temp.flush()
-                    os.fsync(temp.fileno())
-                if exists:
-                    tmp.chmod(stat.S_IMODE(path.stat().st_mode))
-                if path.exists() != exists or (exists and path.read_bytes() != original):
-                    raise ValueError("项目指令刚被其他程序修改，请重新运行接入命令")
-                os.replace(tmp, path)
-            finally:
-                tmp.unlink(missing_ok=True)
-        if path.read_bytes() != updated:
-            raise ValueError("项目指令在核对时已变化，请重新读取并检查")
+    status = update_settings_file(path, lambda original: merged_guidance(original, block))
     result = {"status":status, "instructions":str(path), "vault":str(vault.root), "course":course,
               "message":"项目指令已核对。请在该文件夹的学习对话中说「列出我的 Inkbook 课程」检查连接。"}
     print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -128,10 +133,15 @@ def codex_cli():
     return str(choices[0]) if choices else None
 
 
+def stdio_server(vault):
+    return {"command": sys.executable,
+            "args": ["-X", "utf8", str(ROOT / "notebook.py"), "--vault", str(vault.root),
+                     "--port", str(vault.port), "mcp"]}
+
+
 def connect_codex(vault, *, show=False):
-    entry = str(ROOT / "notebook.py")
-    command = sys.executable
-    args = ["-X","utf8",entry,"--vault",str(vault.root),"--port",str(vault.port),"mcp"]
+    server = stdio_server(vault)
+    command, args = server["command"], server["args"]
     config = "[mcp_servers.inkbook]\ncommand = " + json.dumps(command, ensure_ascii=False)
     config += "\nargs = " + json.dumps(args, ensure_ascii=False)
     if show:
@@ -139,19 +149,24 @@ def connect_codex(vault, *, show=False):
         return
     cli = codex_cli()
     if not cli:
-        raise ValueError("没有找到本机 Codex 命令。可在用户配置 ~/.codex/config.toml 中添加\n"+config)
+        # Desktop Work can use a local Codex host without the CLI on PATH.
+        from .host_config import merge_codex
+        path = Path(os.environ.get("CODEX_HOME") or Path.home()/".codex").expanduser() / "config.toml"
+        status = update_settings_file(path.resolve(), lambda raw: merge_codex(raw, server, config))
+        print(f"{status} · {path}\n重新启动该主机上的 ChatGPT Work 或 Codex，在新对话里说「列出我的学习笔记」。")
+        return
     current = subprocess.run([cli,"mcp","get","inkbook","--json"],capture_output=True,
                              text=True,encoding="utf-8",errors="replace")
     if current.returncode == 0:
-        server = json.loads(current.stdout)
-        transport = server.get("transport",{})
+        registered = json.loads(current.stdout)
+        transport = registered.get("transport",{})
         previous = transport.get("args",[])
-        old_defaults = ["-X","utf8",entry,"mcp"]
+        old_defaults = ["-X","utf8",str(ROOT / "notebook.py"),"mcp"]
         same_old = (previous == old_defaults and vault.root == ROOT/"notebooks" and vault.port == 8765
                     and not transport.get("env",{}))
-        if (server.get("enabled",True) and transport.get("command")==command
+        if (registered.get("enabled",True) and transport.get("command")==command
                 and (previous == args or same_old)):
-            print("inkbook 已注册到这一份笔记。新开 Codex 对话，使用 /mcp 查看。")
+            print("inkbook 已注册到这一份笔记。在同一主机的 Codex 或本机 ChatGPT Work 新开对话，使用 /mcp 查看。")
             return
         raise ValueError("已有名为 inkbook 的其他配置。请用 codex mcp get inkbook 核对，或为第二份笔记选择其他名称。")
     if "no mcp server named" not in current.stderr.lower() and "not found" not in current.stderr.lower():
@@ -160,4 +175,32 @@ def connect_codex(vault, *, show=False):
                            text=True,encoding="utf-8",errors="replace")
     if saved.returncode != 0:
         raise ValueError("Codex 未能保存用户配置。\n"+saved.stderr.strip()+"\n可手动添加\n"+config)
-    print("已注册 inkbook。请在其他本机 Codex 项目新开对话，用 /mcp 查看，然后说「列出我的学习笔记」。")
+    print("已注册 inkbook。在同一主机的 Codex 或本机 ChatGPT Work 重开对话，用 /mcp 查看，再说「列出我的学习笔记」。")
+
+
+def connect_client(vault, client, *, show=False):
+    if client in ("codex", "chatgpt-work"):
+        return connect_codex(vault, show=show)
+    server = stdio_server(vault)
+    if client == "deepseek-harness":
+        from .host_config import deepseek_patch, merge_deepseek
+        patch = deepseek_patch(server)
+        if show:
+            print(patch, end="")
+            return
+        path = Path(os.environ.get("DSH_HOME") or Path.home()/".dsh").expanduser() / "cordis.patch.yml"
+        status = update_settings_file(path.resolve(), lambda raw: merge_deepseek(raw, patch))
+        print(f"{status} · {path}\n重新加载或重启原来的 DeepSeek Harness，再说「列出我的学习笔记」。")
+        return
+    if client in ("opencode", "opencode-v1"):
+        entry = {"type": "local", "command": [server["command"], *server["args"]]}
+        if client == "opencode-v1":
+            settings = {"mcp": {"inkbook": entry}}
+        else:
+            settings = {"mcp": {"servers": {"inkbook": {**entry, "protocol": "legacy"}}}}
+    elif client == "generic":
+        settings = {"mcpServers": {"inkbook": server}}
+    else:
+        raise ValueError(f"未知客户端 {client}")
+    # Machine-readable snippets for clients with their own config editors.
+    print(json.dumps(settings, ensure_ascii=False, indent=2))

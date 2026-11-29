@@ -32,8 +32,10 @@ class NewBlock(BaseModel):
 def notebook_tools(v: Vault, *, image_importer=None, textbook_importer=None, web_search=None):
     from .viewer import with_viewer
     app=StdioTools((
-        "正常学习时只讨论。「这道题做个笔记」「记下，帮助以后复习」「补到笔记」都是明确的记录指令，结合当前对话解析范围。"
-        "写入后用回执的 note_id 重读笔记，核对目标块和配图，再报告已存入 Inkbook。单独生成 Markdown 的回执仅代表该文件。"
+        "Inkbook 是当前学习对话的课程笔记工具。学生说「记一下」「做个笔记」「把刚才那一步补到公式旁」时，直接用本次讨论确定内容。"
+        "用 list_notebooks 确认课程，search_notes 检索，read_note 阅读原段，再 insert_blocks 增补或 create_note 新建。"
+        "首次为新课或新年级记录时先 prepare_textbook。写入后用回执的 note_id 回读，核对目标块，回复科目、位置和链接。"
+        "无需让学生换聊天窗口、复制讨论或提供模型 Key。平常提问、引用例句或说「先别记」时继续讨论。"
         "记录学生卡住的原因、适用条件等可复习要点时，可在对应原文块的 review_question 填一个具体自测题。"
         "题干保留学生的疑问，答案来自同块。只有要点适合自测时才附题，逐字保留的正文照录。已有块要加题，用 edit_block 只改 review_question。"
         "学生要考前自测时，review_deck 取本科的题，先只问一道；学生作答或要求揭晓后用 review_answer 阅读原解释。"

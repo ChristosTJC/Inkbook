@@ -20,9 +20,15 @@
 
 教材就绪后用 `lookup_textbook` 搜关键术语，再传返回的 `book_id`、实际 `page` 和同一年级读取原页。把核对过的原书用 `textbook_ref: {book_id, page}` 附在对应内容块；自拟例子、助记和推论单列「补充理解」。OCR 可能弄错符号，复杂公式要核对原页。逐字记原话的要求优先，只在独立旁注中标来源。校内平台只有在线阅读时可接收学生自有的 PDF/EPUB。
 
+## 用户请求把 Inkbook 接入当前智能体时
+
+安装与记笔记是两种操作。将程序和 Python 依赖放在执行主机的长期目录，沿用学生已经使用的笔记目录。根据当前宿主运行 `notebook.py connect --client 客户端名`，客户端名可选 `deepseek-harness`、`chatgpt-work` 或 `codex`，自定义笔记目录时把 `--vault 路径` 放在 `connect` 前。OpenCode v2 用 `--client opencode`，v1 用 `--client opencode-v1`，接受 `mcpServers` 的客户端用 `--client generic` 生成本机参数并合入该客户端的 MCP 设置。宿主继续负责模型、登录和对话。接入时无需向用户索取模型 Key。主机仅提供命令工具时，使用下一节的 CLI，绑定课程可用 `connect --project`。仅能配置远程插件的客户端需要可达的远程 MCP 服务。
+
+核对接入时用当前宿主发现工具、调用 `list_notebooks`（CLI 为 `notebooks`）。空书架也是有效结果。若配置需要重开会话才加载，应区分「已写入配置」与「工具已实际调用」。已有课程与笔记由学生选择的笔记目录决定。
+
 ## 当前客户端没有注册 MCP 时
 
-有本机命令执行权限的 Codex 学习对话可以直接使用 `notebook.py`。无需另外开聊天界面。用 Python subprocess 或 UTF-8 JSON 参数文件传入内容（Windows 不要让旧版 PowerShell 把中文管道转成问号）。以下操作名与 `notebook.py call --help` 一致：
+能在笔记所在主机执行命令的学习智能体可以直接使用 `notebook.py`。无需另外开聊天界面。用 Python subprocess 或 UTF-8 JSON 参数文件传入内容（Windows 不要让旧版 PowerShell 把中文管道转成问号）。以下操作名与 `notebook.py call --help` 一致：
 
 | 操作 | JSON 参数 |
 | --- | --- |
