@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from .store import ROOT, require
+from .lettering import stylesheet
 
 
 def driver():
@@ -81,7 +82,9 @@ def export_bytes(vault, args):
         scope, title = ("notebook", book["course"]) if book else ("all", "全部课程笔记")
 
     node, package = driver()
+    style = stylesheet(vault)
     spec = {"docs":docs, "assets":vault.assets.as_uri() + "/", "format":fmt,
+            "lettering":style.as_uri() if style.is_file() else None,
             "bookOrigin":f"http://127.0.0.1:{vault.port}",
             "page":int(args.get("page", 1)), "browser":browser_path(),
             "scope":scope, "title":title + " · 页间"}

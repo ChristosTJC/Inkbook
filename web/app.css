@@ -108,3 +108,14 @@ dialog textarea{font:15px/1.6 var(--hand);resize:vertical}dialog input[type=rang
 .review-field-hint{margin:-4px 0 6px;font-size:12px;color:#606e60}
 #reviewPrompt:disabled{background:#eeefe6;color:#647169}
 @media(max-width:620px){.review-course-word{display:none}.review-bar{gap:6px}#reviewAnswer{padding:13px 12px}}
+#letteringDialog label[for="letteringSize"]{display:flex;flex-direction:row;justify-content:space-between}
+#letteringSize{width:100%;margin:4px 0 12px}
+#letteringDialog .lettering-check{display:flex;flex-direction:row;align-items:center;gap:7px;font-size:14px}
+#letteringDialog details{border-top:1px solid #d6dccd;padding:12px 0}
+#letteringDialog summary{cursor:pointer;color:#365643}
+.lettering-hint{color:#586853;font-size:13px;line-height:1.6}
+#letteringCropStage{position:relative;width:fit-content;max-width:100%;touch-action:none;cursor:crosshair;user-select:none}
+#letteringPhotoView{display:block;max-width:100%;max-height:40vh;pointer-events:none}
+#letteringRect{position:absolute;pointer-events:none;border:2px solid #9a4c34;background:#c7845b22}
+#letteringPending{display:flex;flex-wrap:wrap;gap:6px}#letteringPending img{width:23px;height:23px;object-fit:contain}
+#letteringError{color:#964831}

@@ -8,6 +8,7 @@ from urllib.parse import quote, urlsplit
 
 from .store import ROOT, atomic, write_lock
 from .subjects import notebook_id
+from .lettering import stylesheet
 
 
 SOURCE_TARGET = re.compile(r'/textbooks/(tb-[0-9a-f]{24})/(book\.(?:pdf|epub)|page-[1-9]\d{0,4}\.pdf)\b')
@@ -49,12 +50,15 @@ def write_note_preview(v, nid):
     target = v.root / "previews" / (nid + ".html")
     assets = relative_url(v.assets, target.parent) + "/"
     web = relative_url(ROOT / "web", target.parent) + "/"
+    style = stylesheet(v)
+    lettering = (f'<link id="inkbook-lettering" rel="stylesheet" href="{relative_url(style,target.parent)}">'
+                 if style.is_file() else "")
     payload = json.dumps({"notes":[note],"assetBase":assets,"textbookFiles":textbook_files(v,note,target.parent)},
                          ensure_ascii=False).replace("<","\\u003c")
     title = html.escape(note["title"])
     document = (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
                 f'<title>{title} · 页间</title><link rel="stylesheet" href="{web}vendor/katex.min.css">'
-                f'<link rel="stylesheet" href="{web}paper.css"><link rel="stylesheet" href="{web}offline.css"></head>'
+                f'<link rel="stylesheet" href="{web}paper.css">{lettering}<link rel="stylesheet" href="{web}offline.css"></head>'
                 f'<body><nav id="reader-bar"><strong>{title}</strong><span>阅读快照</span></nav><div id="pages"></div>'
                 f'<script type="application/json" id="note-data">{payload}</script>'
                 + "".join(f'<script src="{web}{src}"></script>' for src in

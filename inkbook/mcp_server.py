@@ -132,6 +132,14 @@ def notebook_tools(v: Vault, *, image_importer=None, textbook_importer=None, web
                 return blocked
         return finish(v.edit(note_id,version,block_id,changes))
     @app.register
+    def handwriting_preferences(scale:int|None=None, enabled:bool|None=None)->dict:
+        """Read the vault's paper type size and available personal handwriting. When the student asks,
+        set the percentage of the original size (e.g. 88 for 12 percent smaller), or toggle personal glyphs."""
+        from .lettering import update
+        cfg=update(v,scale=scale,enabled=enabled)
+        return {"scale":cfg["scale"],"enabled":cfg["enabled"],"sample_count":len(cfg["characters"]),
+                "has_imported_font":bool(cfg["font"])}
+    @app.register
     def link_blocks(note_id:str,version:str,source:str|None=None,target:str|None=None,label:str="",
                     side:Literal["left","right"]="right",arrow_id:str|None=None,remove:bool=False)->dict:
         """Draw a long margin arrow from one block to another in the same note, including across pages.

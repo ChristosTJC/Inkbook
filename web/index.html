@@ -1,6 +1,6 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>页间 · 学习笔记本</title><link rel="stylesheet" href="/vendor/katex.min.css"><link rel="stylesheet" href="/paper.css"><link rel="stylesheet" href="/app.css"></head><body>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>页间 · 学习笔记本</title><link rel="stylesheet" href="/vendor/katex.min.css"><link rel="stylesheet" href="/paper.css"><link rel="stylesheet" id="inkbook-lettering" href="/lettering.css"><link rel="stylesheet" href="/app.css"></head><body>
 <section class="library-view" id="libraryView" aria-labelledby="libraryTitle">
-  <header class="library-header"><div class="brand"><span class="book-sign" aria-hidden="true"></span><div><b>页间</b><small>学习笔记本</small></div></div><a class="source-link" href="https://github.com/ChristosTJC/Inkbook" target="_blank" rel="noopener">项目源码</a></header>
+  <header class="library-header"><div class="brand"><span class="book-sign" aria-hidden="true"></span><div><b>页间</b><small>学习笔记本</small></div></div><div class="reader-modes"><button class="plain" id="libraryLettering" type="button">字迹与字号</button><a class="source-link" href="https://github.com/ChristosTJC/Inkbook" target="_blank" rel="noopener">项目源码</a></div></header>
   <main class="library-main">
     <div class="library-heading"><div><h1 id="libraryTitle">我的书架</h1><p id="libraryCount" aria-live="polite"></p></div><button type="button" id="newBook" class="primary"><span data-icon="plus"></span>新建笔记本</button></div>
     <div id="bookGrid" class="book-grid" aria-label="科目笔记本"></div>
@@ -17,10 +17,27 @@
   <button id="drawerBackdrop" class="drawer-backdrop" aria-label="收起目录" tabindex="-1" hidden></button>
   <main>
     <header class="topbar"><div class="breadcrumb"><a id="topBooks" class="mobile mobile-books" href="/" aria-label="返回书架"><span data-icon="book"></span>书架</a><button id="menu" class="icon mobile" aria-label="打开章节目录" aria-controls="shelf" aria-expanded="false" data-icon="menu"></button><span class="desktop-book-icon" data-icon="book"></span><span id="crumb">我的笔记</span></div><div class="tools"><button type="button" class="plain review-entry" id="startReview" aria-label="本科自测"><span class="review-course-word">本科</span>自测</button><button id="edit" class="plain" disabled><span data-icon="pen"></span>编辑原文</button><div class="drop-wrap"><button id="export" class="primary" aria-expanded="false" disabled><span data-icon="download"></span>导出<span data-icon="down"></span></button><div id="exportMenu" class="dropdown" hidden><button data-export="note">本篇 PDF</button><button data-export="course" id="exportCourse">本笔记本 PDF</button><button data-export="png">当前页 PNG</button><button class="export-vault" data-export="book" id="exportVault">全部科目 PDF</button></div></div></div></header>
-    <div class="desk" id="desk"><div class="desk-tools" id="deskTools" hidden><div class="reader-modes"><span class="tab-marker">手写预览</span><button type="button" class="margin-tool" id="linkTool" disabled><span data-icon="arrow"></span>长箭头</button></div><div class="reader-modes"><label class="paper-control"><select id="handwriting" aria-label="字迹" disabled><option value="handwritten">手写字迹</option><option value="neat">工整楷体</option></select></label><label class="paper-control"><span data-icon="grid"></span><select id="paper" aria-label="纸张样式" disabled><option value="ruled">横线纸</option><option value="grid">方格纸</option></select></label></div></div><div id="stage" class="sheet-stage" hidden><div id="pages"></div></div><div class="empty" id="empty" hidden><span class="book-sign" aria-hidden="true"></span><h1 id="emptyTitle">这本笔记本还是空的</h1><button class="primary" id="emptyNew">新建第一篇笔记</button></div><div class="pager" id="pager" hidden><button id="prev" class="icon" data-icon="left" aria-label="上一页"></button><span id="pageNo">—</span><button id="next" class="icon" data-icon="right" aria-label="下一页"></button></div></div>
+    <div class="desk" id="desk"><div class="desk-tools" id="deskTools" hidden><div class="reader-modes"><span class="tab-marker">手写预览</span><button type="button" class="margin-tool" id="linkTool" disabled><span data-icon="arrow"></span>长箭头</button></div><div class="reader-modes"><label class="paper-control"><select id="handwriting" aria-label="字迹" disabled><option value="handwritten">手写字迹</option><option value="neat">工整楷体</option><option value="settings">字迹与字号…</option></select></label><label class="paper-control"><span data-icon="grid"></span><select id="paper" aria-label="纸张样式" disabled><option value="ruled">横线纸</option><option value="grid">方格纸</option></select></label></div></div><div id="stage" class="sheet-stage" hidden><div id="pages"></div></div><div class="empty" id="empty" hidden><span class="book-sign" aria-hidden="true"></span><h1 id="emptyTitle">这本笔记本还是空的</h1><button class="primary" id="emptyNew">新建第一篇笔记</button></div><div class="pager" id="pager" hidden><button id="prev" class="icon" data-icon="left" aria-label="上一页"></button><span id="pageNo">—</span><button id="next" class="icon" data-icon="right" aria-label="下一页"></button></div></div>
   </main>
 </div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="letteringDialog" aria-labelledby="letteringTitle"><form id="letteringForm">
+  <header class="dialog-title"><h2 id="letteringTitle">字迹与字号</h2><button type="button" class="icon" id="letteringClose" data-icon="close" aria-label="关闭"></button></header>
+  <label for="letteringSize">纸面字号 <output id="letteringPercent" for="letteringSize">100%</output></label>
+  <input type="range" id="letteringSize" min="70" max="120" step="1" value="100">
+  <label class="lettering-check"><input type="checkbox" id="personalEnabled">手写模式优先使用我的字迹</label>
+  <p class="lettering-hint" id="letteringStatus"></p>
+  <details id="photoLettering"><summary>从笔记照片采字</summary>
+    <label>选择清晰的手写照片<input type="file" id="letteringPhoto" accept="image/png,image/jpeg,image/webp"></label>
+    <div id="letteringCropArea" hidden><p class="lettering-hint">在照片上拖框选一个完整的字，输入对应文字后添加。</p>
+      <div id="letteringCropStage"><img id="letteringPhotoView" alt="待选字的手写笔记"><span id="letteringRect" hidden></span></div>
+      <div class="row"><label>对应的字<input id="letteringChar" type="text" autocomplete="off"></label><button class="plain" id="letteringAdd" type="button">添加这个字</button></div>
+    </div><div id="letteringPending" aria-label="待保存的字形"></div>
+  </details>
+  <details id="fontLettering"><summary>导入已有手写字体</summary><label>TTF 或 OTF，最多 20 MiB<input type="file" id="letteringFont" accept=".ttf,.otf"></label></details>
+  <p id="letteringError" role="alert" hidden></p>
+  <div class="dialog-actions"><button type="submit" class="primary" id="letteringSave">应用到笔记本</button></div>
+</form></dialog>
 <dialog id="reviewDialog" aria-labelledby="reviewTitle">
   <header class="dialog-title"><h2 id="reviewTitle">课程自测</h2><button type="button" id="closeReview" class="icon" data-icon="close" aria-label="结束自测"></button></header>
   <div id="reviewBar" class="review-bar" hidden><label>练习范围<select id="reviewFilter"><option value="pending">待练题</option><option value="again">还要再练</option><option value="known">已掌握</option></select></label><span id="reviewProgress" role="status"></span></div>
@@ -55,4 +72,4 @@
 <div class="dialog-actions"><button type="button" class="danger" id="linkRemove" hidden>删除箭头</button><span class="spacer"></span><button type="button" class="plain dismiss">取消</button><button type="submit" class="primary">保存箭头</button></div>
 </form></dialog>
 <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden>
-<script src="/vendor/markdown-it.min.js"></script><script src="/vendor/katex.min.js"></script><script src="/book.js"></script><script src="/review.js"></script><script src="/app.js"></script></body></html>
+<script src="/vendor/markdown-it.min.js"></script><script src="/vendor/katex.min.js"></script><script src="/book.js"></script><script src="/review.js"></script><script src="/lettering.js"></script><script src="/app.js"></script></body></html>

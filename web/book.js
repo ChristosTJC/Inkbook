@@ -153,6 +153,13 @@ const Book = (() => {
     else {
       const temp=el('div');
       temp.innerHTML=md.render(b.text||'');
+      // Restrict photo glyphs to ordinary Latin variables and digits. KaTeX still
+      // positions fractions, scripts, root signs, operators and stretchy delimiters.
+      if (handwritten) for (const cell of temp.querySelectorAll('.katex-html .mord')) {
+        if (cell.childElementCount || !/^[a-zA-Z0-9]+$/.test(cell.textContent)) continue;
+        if (cell.className === 'mord') cell.classList.add('ink-upright');
+        if (cell.className === 'mord mathnormal') cell.classList.add('ink-italic');
+      }
       if (handwritten) inkText(temp,b.key || b.id);
       children=[...temp.children];
       for (const img of temp.querySelectorAll('img')) {
@@ -379,5 +386,14 @@ const Book = (() => {
     }
     return sheets;
   }
-  return {el,svgTag,paint,paginate,blockUnits,inline:source=>md.renderInline(source)};
+  function loadLettering(url) {
+    return new Promise((resolve,reject)=>{
+      const old=document.getElementById('inkbook-lettering'), link=document.createElement('link');
+      link.rel='stylesheet';link.href=url;
+      link.onload=()=>{old?.remove();link.id='inkbook-lettering';resolve();};
+      link.onerror=()=>{link.remove();reject(new Error('无法载入笔记字号与个人字迹'));};
+      document.head.append(link);
+    });
+  }
+  return {el,svgTag,paint,paginate,blockUnits,loadLettering,inline:source=>md.renderInline(source)};
 })();

@@ -44,6 +44,7 @@ function pdfOutline(sheets, docs, scope) {
 (async () => {
   try {
     if (!window.inkSnapshot) throw new Error('请从笔记本选择导出');
+    if (window.inkLettering) await Book.loadLettering(window.inkLettering);
     const sheets = await Book.paginate(document.getElementById('pages'), window.inkSnapshot);
     if (window.inkPrint) {
       document.title = window.inkPrint.title;

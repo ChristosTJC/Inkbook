@@ -1,0 +1,31 @@
+'use strict';
+const assert = require('node:assert/strict');
+
+module.exports = async (page,spec)=>{
+  const el=id=>page.locator('#'+id);
+  const size=()=>page.locator('.sheet').first().evaluate(node=>parseFloat(getComputedStyle(node).fontSize));
+  assert.equal(await size(),24);
+  await el('handwriting').selectOption('settings');
+  await el('photoLettering').locator('summary').click();
+  await el('letteringPhoto').setInputFiles(spec.crop);
+  await el('letteringCropArea').waitFor({state:'visible'});
+  const rect=await el('letteringPhotoView').boundingBox();
+  await page.mouse.move(rect.x+1,rect.y+1);await page.mouse.down();
+  await page.mouse.move(rect.x+rect.width-1,rect.y+rect.height-1);await page.mouse.up();
+  await el('letteringChar').fill('V');await el('letteringAdd').click();
+  await page.getByRole('button',{name:'移除待保存的「V」'}).waitFor();
+  await el('letteringSize').fill('88');await el('letteringSave').click();
+  await el('letteringDialog').waitFor({state:'hidden'});
+  assert(Math.abs(await size()-21.12)<.001);
+  await page.reload();
+  await page.waitForFunction(()=>window.inkReady);
+  assert(Math.abs(await size()-21.12)<.001);
+  assert(await page.locator('.katex .ink-italic').first().evaluate(v=>getComputedStyle(v).fontFamily.includes('Inkbook Samples')));
+  const loaded=await page.evaluate(()=>[...document.fonts].some(f=>f.family.includes('Inkbook Samples')&&f.status==='loaded'));
+  assert(loaded);
+  await page.goto(spec.snapshot);
+  await page.waitForFunction(()=>window.inkReady);
+  assert(Math.abs(await size()-21.12)<.001);
+  assert(await page.evaluate(()=>[...document.fonts].some(f=>f.family.includes('Inkbook Samples')&&f.status==='loaded')));
+  return {actual_size_px:await size(), photo_crop:true, browser_reload:true, offline_personal_font:true};
+};

@@ -28,7 +28,7 @@ def main():
     connect.add_argument("--with-mcp",action="store_true",help="项目指令就绪后，同时注册 Codex 用户级 MCP")
     connect.add_argument("--show",action="store_true",help="只显示将使用的项目指令或 Codex 用户配置")
     call=commands.add_parser("call",help="通过 UTF-8 JSON 调用笔记工具")
-    call.add_argument("action",choices=("notebooks new_notebook notebook move_note catalog search read create insert edit arrange paper "
+    call.add_argument("action",choices=("notebooks new_notebook notebook move_note catalog search read create insert edit arrange paper lettering "
                                        "diagram image arrow textbooks prepare_textbook import_textbook download_textbook lookup_textbook "
                                        "review_deck review_answer review_mark").split())
     call.add_argument("--file",type=Path,help="含参数的 UTF-8 JSON 文件，默认从标准输入读取")

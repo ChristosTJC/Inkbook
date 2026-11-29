@@ -422,9 +422,18 @@ click('save',async()=>{try{
 }catch(e){editError(e);}});
 click('move',async()=>{try{await saved(await api('arrange',{note_id:editor.n.id,version:editor.n.version,block_id:editor.id,after:$('after').value||null}));}catch(e){editError(e);}});
 click('remove',async()=>{if(confirm('删除这个内容块？')){try{await saved(await api('arrange',{note_id:editor.n.id,version:editor.n.version,block_id:editor.id,remove:true}));}catch(e){editError(e);}}});
+const openLettering=makeLetteringDialog(api,async()=>{
+  if(current && !$('workbench').hidden)await openNote(current.id,block);
+});
+click('libraryLettering',openLettering);
 for(const field of ['paper','handwriting']){
   $(field).onchange=async()=>{
     const n=current;
+    if(field==='handwriting' && $(field).value==='settings'){
+      $(field).value=n.handwriting||'handwritten';
+      try{await openLettering();}catch(e){toast(e.message);}
+      return;
+    }
     try{await api('paper',{note_id:n.id,version:n.version,[field]:$(field).value});await openNote(n.id,block);}
     catch(e){toast(e.message);await openNote(n.id,block);}
   };

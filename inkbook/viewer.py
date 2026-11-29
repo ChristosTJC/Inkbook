@@ -15,6 +15,7 @@ from urllib.request import build_opener, ProxyHandler
 
 from .api import dispatch
 from .exporter import export_bytes
+from .lettering import stylesheet
 from .store import ROOT, Conflict, require
 
 WEB = ROOT/"web"
@@ -47,7 +48,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(len(data)))
         self.send_header("Cache-Control","no-store" if mime.startswith(("application/json","text/html")) else "private, max-age=0")
         self.send_header("X-Content-Type-Options","nosniff")
-        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
         if download:
             self.send_header("Content-Disposition",f'attachment; filename="{download}"')
         self.end_headers()
@@ -115,6 +116,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path=="/api/status":
                 return self.reply(200,{"name":"inkbook","vault":vault_id(self.server.v)})
+            if path=="/lettering.css":
+                file = stylesheet(self.server.v)
+                return self.reply(200, file.read_bytes() if file.is_file() else b"", "text/css; charset=utf-8")
             if path.startswith("/textbooks/"):
                 return self.textbook_file(path)
             if path.startswith("/assets/"):

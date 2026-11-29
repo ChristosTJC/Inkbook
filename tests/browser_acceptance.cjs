@@ -188,7 +188,7 @@ async function main() {
     await page.goto(fromShelf ? origin+'/' : origin+'/?note='+spec.note+'#'+spec.block);
     await ready(page);
     const tests={pagination,arrows:arrowTest,visual:previewTest,bookshelf:require('./check_bookshelf.cjs'),
-      sourceLinks:require('./check_source_links.cjs'),review:require('./check_review.cjs')};
+      sourceLinks:require('./check_source_links.cjs'),review:require('./check_review.cjs'),lettering:require('./check_lettering.cjs')};
     const results=await tests[spec.mode](page,spec);
     assert.deepEqual(errors,[]);
     return {...results,browser_errors:errors};

@@ -16,6 +16,9 @@ def notebook_scope(v, notebook=None, course=None):
 
 
 def dispatch(v, name, args, *, local=False):
+    if name == "lettering":
+        from .lettering import update
+        return update(v, local=local, **args)
     if name in ("review_deck", "review_answer", "review_mark"):
         from . import review
         action = {"review_deck":review.deck, "review_answer":review.answer, "review_mark":review.mark}[name]
